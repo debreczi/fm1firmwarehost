@@ -40,6 +40,7 @@ struct SettingsView: View {
                     LabeledContent("Packages", value: ByteCountFormatter.string(fromByteCount: cacheSize, countStyle: .file))
                     LabeledContent("Backups", value: ByteCountFormatter.string(fromByteCount: library.snapshotsSize(), countStyle: .file))
                     LabeledContent("Catalogue", value: catalog.updated ?? "–")
+                    if let next = catalog.nextFetchText { LabeledContent("Next read", value: next) }
                     Button("Delete the package cache", role: .destructive) { confirmClear = true }
                     Button("Refresh the catalogue") { Task { await catalog.refresh() } }
                         .disabled(catalog.loading || !catalog.isDue)

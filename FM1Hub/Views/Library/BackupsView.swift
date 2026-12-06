@@ -257,7 +257,7 @@ struct FirmwareChoiceView: View {
     var body: some View {
         // installed with this app before this backup was made: a later install says nothing about what was on it then
         let last = library.history.first { $0.success && $0.identityAfter == snapshot.identity && $0.date <= snapshot.date }?.firmwareId
-        let choices = firmwares.filter { !$0.needsOwnInstaller && $0.hasMakerDownload }
+        let choices = firmwares.filter { !$0.needsOwnInstaller && ($0.hasMakerDownload || PackageStore.shared.isCached($0)) }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("\(firmwares.count > 1 ? "Several firmwares" : firmwares.first?.name ?? "A firmware") can report \(snapshot.identity). Choose what was on your FM-1 when you made this backup, and its package, from its maker's release, goes into the backup. The hub lists only each firmware's newest version.")
@@ -287,7 +287,7 @@ struct FirmwareChoiceView: View {
                     }
                 }
                 // the app downloads packages only from their makers' GitHub releases: these are on their makers' pages
-                ForEach(firmwares.filter { !$0.needsOwnInstaller && !$0.hasMakerDownload }) { f in
+                ForEach(firmwares.filter { !$0.needsOwnInstaller && !$0.hasMakerDownload && !PackageStore.shared.isCached($0) }) { f in
                     if let u = f.makerPage {
                         Link(destination: u) { Label("\(f.name): its package is on its maker's page", systemImage: "arrow.up.right.square") }
                             .font(.system(size: 13))
@@ -314,7 +314,7 @@ struct AttachPackageView: View {
         VStack(alignment: .leading, spacing: 8) {
             if !snapshot.hasPackage {
                 Label("No firmware package in this backup", systemImage: "shippingbox").font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(Theme.warn)
-                Text(snapshot.packageNote ?? "The FM-1 reported \(snapshot.identity), and no package with that identity could be found on the hub, on this phone or among the makers' releases.")
+                Text(snapshot.packageNote ?? "The FM-1 reported \(snapshot.identity), and no package with that identity could be found in the hub's list, on this phone or among the makers' releases.")
                     .font(.system(size: 13)).foregroundStyle(Theme.textDim)
             }
             Button { importing = true } label: { Label("Pick its .fwsc from Files", systemImage: "folder") }.buttonStyle(SecondaryButtonStyle())

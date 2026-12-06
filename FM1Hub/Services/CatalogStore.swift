@@ -30,10 +30,23 @@ final class CatalogStore {
         fetchedAt = UserDefaults.standard.object(forKey: Self.fetchedAtKey) as? Date
         nextFetch = UserDefaults.standard.object(forKey: Self.nextFetchKey) as? Date
         loadCache()
+        if firmwares.isEmpty, fetchedAt != nil {
+            // the list read earlier is gone from the phone: one new read now, not a day without a list
+            fetchedAt = nil
+            nextFetch = nil
+            UserDefaults.standard.removeObject(forKey: Self.fetchedAtKey)
+            UserDefaults.standard.removeObject(forKey: Self.nextFetchKey)
+        }
     }
 
     /// May the app read the hub's list now?
     var isDue: Bool { CatalogSchedule.isDue(nextFetch, now: Date()) }
+
+    /// "in 3 hours": when the app may read the list again, while it may not.
+    var nextFetchText: String? {
+        guard !isDue, let n = nextFetch else { return nil }
+        return n.formatted(.relative(presentation: .named))
+    }
 
     func firmware(id: String) -> Firmware? { firmwares.first { $0.id == id } }
 
@@ -59,14 +72,16 @@ final class CatalogStore {
             guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
             if http.statusCode == 429 {
                 outcome = .limited(CatalogSchedule.retryAfter(http.value(forHTTPHeaderField: "Retry-After"), now: Date()))
-                if firmwares.isEmpty { error = "The Firmware Hub limits how often apps read its list. The app tries again later." }
+                if firmwares.isEmpty { error = "The Firmware Hub limits how often apps read its list." }
             } else if (200..<300).contains(http.statusCode) {
-                outcome = .ok   // a read, even one the app can't use: reading it again soon wouldn't help
                 if apply(data) {
+                    outcome = .ok
                     try? data.write(to: Paths.catalogCache, options: .atomic)
                     fetchedAt = Date()
                     UserDefaults.standard.set(fetchedAt, forKey: Self.fetchedAtKey)
                 } else {
+                    // read, but unusable: with a list on the phone, not again today; without one, a new try soon
+                    outcome = firmwares.isEmpty ? .failed : .ok
                     error = "The catalogue could not be read."
                 }
             } else {

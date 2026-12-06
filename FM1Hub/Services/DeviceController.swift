@@ -1024,7 +1024,7 @@ final class DeviceController {
 
     /// A backup whose identity can't name its firmware, completed with the one the user says it is, from its maker's release.
     func attachFirmware(_ f: Firmware, to snapshot: Snapshot) {
-        guard !isBusy, !f.needsOwnInstaller, f.hasMakerDownload, catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
+        guard !isBusy, !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f), catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
             phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")

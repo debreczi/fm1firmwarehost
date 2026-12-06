@@ -99,7 +99,7 @@ struct HistoryView: View {
 
     private func sourceText(_ s: InstallSource) -> String {
         switch s {
-        case .hub: return "hub"
+        case .hub: return "hub's list"
         case .stock: return "official"
         case .snapshot: return "backup"
         case .file: return "file"

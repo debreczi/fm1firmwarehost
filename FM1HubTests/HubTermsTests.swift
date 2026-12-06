@@ -4,8 +4,8 @@ import XCTest
 /// The Firmware Hub's terms for apps (thefirmwarehub.com/kb/#catalog): packages from the makers' releases, the list read
 /// at most once a day, a User-Agent that names the app, and the credit.
 final class HubTermsTests: XCTestCase {
-    private func firmware(_ fields: String) throws -> Firmware {
-        let json = #"{"firmwares":[{"id":"x","name":"X","pkg":"fw/x-1.0.fwsc","product":"FM-1_900","sha256":"ab","size":610000\#(fields)}]}"#
+    private func firmware(_ fields: String, pkg: String = "fw/x-1.0.fwsc") throws -> Firmware {
+        let json = #"{"firmwares":[{"id":"x","name":"X","pkg":"\#(pkg)","product":"FM-1_900","sha256":"ab","size":610000\#(fields)}]}"#
         return try XCTUnwrap(JSONDecoder().decode(Catalog.self, from: Data(json.utf8)).firmwares.first)
     }
 
@@ -32,12 +32,26 @@ final class HubTermsTests: XCTestCase {
     }
 
     func testAFullGitHubDownloadLinkIsUsedAsItIs() throws {
-        let f = try firmware(#","pkg":"https://github.com/Disorientator/fm2000/releases/download/v1.2.0/fm-2000-1.2.0.fwsc""#)
+        let f = try firmware("", pkg: "https://github.com/Disorientator/fm2000/releases/download/v1.2.0/fm-2000-1.2.0.fwsc")
+        XCTAssertEqual(f.pkg, "https://github.com/Disorientator/fm2000/releases/download/v1.2.0/fm-2000-1.2.0.fwsc")
         XCTAssertEqual(f.makerDownload, .direct(URL(string: "https://github.com/Disorientator/fm2000/releases/download/v1.2.0/fm-2000-1.2.0.fwsc")!))
-        let elsewhere = try firmware(#","pkg":"https://example.com/releases/download/v1/x.fwsc""#)
+        let elsewhere = try firmware("", pkg: "https://example.com/releases/download/v1/x.fwsc")
         XCTAssertEqual(elsewhere.makerDownload, .none, "only GitHub releases")
-        let plain = try firmware(#","pkg":"http://github.com/a/b/releases/download/v1/x.fwsc""#)
+        let plain = try firmware("", pkg: "http://github.com/a/b/releases/download/v1/x.fwsc")
         XCTAssertEqual(plain.makerDownload, .none, "only over HTTPS")
+    }
+
+    func testEverySourceInTheOrderTheAppTriesThem() throws {
+        let f = try firmware(#","repo":"isod89/sloop-fm1","release":"https://github.com/isod89/sloop-fm1/releases/tag/v2.8.5","asset":"707958195 2026-11-04T02:36:31Z""#,
+                             pkg: "https://github.com/isod89/sloop-fm1/releases/download/v2.8.5/sloop-2.8.5.fwsc")
+        XCTAssertEqual(f.makerDownloads, [
+            .direct(URL(string: "https://github.com/isod89/sloop-fm1/releases/download/v2.8.5/sloop-2.8.5.fwsc")!),
+            .asset(URL(string: "https://api.github.com/repos/isod89/sloop-fm1/releases/assets/707958195")!),
+            .release(repo: "isod89/sloop-fm1", tag: "v2.8.5"),
+        ], "a full link first: it costs none of GitHub's 60 API requests an hour")
+        XCTAssertEqual(f.makerDownload, f.makerDownloads.first)
+        XCTAssertEqual(f.repoURL, URL(string: "https://github.com/isod89/sloop-fm1"))
+        XCTAssertNil(try firmware(#","repo":"a/b/c""#).repoURL)
     }
 
     func testAReleaseNamedByItsTagOnly() throws {

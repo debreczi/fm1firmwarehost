@@ -19,6 +19,6 @@ source under the GPL-3.0, which is why the complete source of every released ver
 
 ## Not affiliated
 
-This app is not made by, endorsed by or associated with M-VAVE or The FM-1 Firmware Hub. "M-VAVE" and "FM-1" are used
+This app is not made by, endorsed by or associated with M-VAVE or The Firmware Hub. "M-VAVE" and "FM-1" are used
 only to name the hardware the app works with. Each firmware listed in the app is its author's work, under its own
 licence, shown in the app.

@@ -58,7 +58,7 @@ struct FirmwareListView: View {
                     if showOfficial { OfficialFirmwareCard { latest in prompt = .official(latest: latest, device: device) } }
                     if catalog.firmwares.isEmpty {
                         if catalog.loading { ProgressView("Loading the catalogue…").padding(40) }
-                        else { EmptyState(icon: "wifi.exclamationmark", title: "No catalogue yet", text: catalog.error ?? (catalog.isDue ? "Pull to refresh." : "The app tries again in a few minutes.")) }
+                        else { EmptyState(icon: "wifi.exclamationmark", title: "No catalogue yet", text: [catalog.error, catalog.nextFetchText.map { "The app can read the hub's list again \($0)." } ?? "Pull to refresh."].compactMap { $0 }.joined(separator: " ")) }
                     } else if filtered.isEmpty {
                         // when the official card above is all the search finds, that is the answer
                         if !showOfficial || filtersHideMatches {

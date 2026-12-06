@@ -119,30 +119,41 @@ struct Firmware: Codable, Identifiable, Hashable {
     var usesStockLoader: Bool { loader == "mvave" }
     var imageURL: URL { HubAPI.url("img/\(id).png") }
 
-    /// Where the app downloads this package: from its maker's GitHub release, never from the hub, whose terms for apps
-    /// ask that (thefirmwarehub.com/kb/#catalog). The SHA-256 the hub lists is checked whatever the source.
-    var makerDownload: MakerDownload {
+    /// Where the app downloads this package, in the order it tries them: from its maker's GitHub release, never from
+    /// the hub, whose terms for apps ask that (thefirmwarehub.com/kb/#catalog). A full download link first, as GitHub's
+    /// API allows only 60 requests an hour from one network; then the release file by its id; then the release's .fwsc
+    /// of the listed size. The SHA-256 the hub lists is checked whatever the source.
+    var makerDownloads: [MakerDownload] {
+        var out: [MakerDownload] = []
+        if let u = URL(string: pkg), u.scheme == "https", u.host?.lowercased() == "github.com", u.path.contains("/releases/download/") {
+            out.append(.direct(u))
+        }
         let page = Firmware.gitHubRelease(release)
         if let id = assetID, let r = page?.repo ?? repo, Firmware.isRepoName(r) {
-            return .asset(HubAPI.gitHubAsset(repo: r, id: id))
+            out.append(.asset(HubAPI.gitHubAsset(repo: r, id: id)))
         }
-        if let u = URL(string: pkg), u.scheme == "https", u.host?.lowercased() == "github.com", u.path.contains("/releases/download/") {
-            return .direct(u)
-        }
-        if let page, let tag = page.tag { return .release(repo: page.repo, tag: tag) }
-        return .none
+        if let page, let tag = page.tag { out.append(.release(repo: page.repo, tag: tag)) }
+        return out
     }
 
+    /// The first place the app tries, or none.
+    var makerDownload: MakerDownload { makerDownloads.first ?? .none }
+
     /// Can the app download this package from its maker?
-    var hasMakerDownload: Bool { makerDownload != .none }
+    var hasMakerDownload: Bool { !makerDownloads.isEmpty }
+
+    /// The firmware's GitHub repository.
+    var repoURL: URL? {
+        guard let r = repo, Firmware.isRepoName(r) else { return nil }
+        return URL(string: "https://github.com/\(r)")
+    }
 
     /// Where its maker offers it: its own installer, its release, its site or its repository.
     var makerPage: URL? {
         for s in [install, release, site] {
             if let s, let u = URL(string: s), u.scheme == "https" { return u }
         }
-        guard let r = repo, Firmware.isRepoName(r) else { return nil }
-        return URL(string: "https://github.com/\(r)")
+        return repoURL
     }
 
     /// The release file's GitHub id, the first word of `asset`.
@@ -286,7 +297,8 @@ enum HubAPI {
     static let stockV15 = URL(string: "https://raw.githubusercontent.com/m-vave/fm1_open/b178ac43c25f010c60a878056fb5331fe693fd62/sdk/firmware/FM-1_015.fwsc")!
     static let appRepository = URL(string: "https://github.com/debreczi/fm1firmwarehost")!
 
-    /// Who asks, on every request the app makes: the hub's terms ask apps to say who they are.
+    /// Who asks: sent with the list, the package and the release requests (not with pictures). The hub's terms ask apps
+    /// to say who they are.
     static let userAgent: String = {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"

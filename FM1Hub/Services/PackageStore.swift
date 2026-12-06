@@ -24,23 +24,42 @@ final class PackageStore {
         if let data = try? Data(contentsOf: url), let p = try? FWSCPackage(data: data), p.sha256 == f.sha256, p.product == f.product {
             return p
         }
-        let exact = f.size > 0 ? f.size : nil
-        let data: Data
-        switch f.makerDownload {
-        case .asset(let u):
-            data = try await download(u, expectedSize: f.size, exactSize: exact, accept: "application/octet-stream", onProgress: onProgress)
-        case .direct(let u):
-            data = try await download(u, expectedSize: f.size, exactSize: exact, onProgress: onProgress)
-        case .release(let repo, let tag):
-            data = try await releaseFile(of: f, repo: repo, tag: tag, onProgress: onProgress)
-        case .none:
+        let sources = f.makerDownloads
+        guard !sources.isEmpty else {
             throw FM1Error.package("\(f.name)'s package is not on a GitHub release this app can read. Its maker's page has it.")
         }
-        let p = try FWSCPackage(data: data)
-        guard p.sha256 == f.sha256 else { throw FM1Error.package("The package on \(f.name)'s release does not match the hub's list (SHA-256). Nothing was written.") }
-        guard p.product == f.product else { throw FM1Error.package("The package identity is \(p.product), the catalogue says \(f.product).") }
-        try? data.write(to: url, options: .atomic)
-        return p
+        let exact = f.size > 0 ? f.size : nil
+        var problem = ""
+        var changed = false   // a file there that is not the one the hub listed
+        // the next place when one fails: a maker can replace or remove a release file after the hub listed it
+        for source in sources {
+            if Task.isCancelled { throw FM1Error.cancelled }
+            do {
+                let data: Data
+                switch source {
+                case .asset(let u):
+                    data = try await download(u, expectedSize: f.size, exactSize: exact, accept: "application/octet-stream", onProgress: onProgress)
+                case .direct(let u):
+                    data = try await download(u, expectedSize: f.size, exactSize: exact, onProgress: onProgress)
+                case .release(let repo, let tag):
+                    data = try await releaseFile(of: f, repo: repo, tag: tag, onProgress: onProgress)
+                case .none:
+                    continue
+                }
+                let p = try FWSCPackage(data: data)
+                guard p.sha256 == f.sha256 else { problem = "The package on \(f.name)'s release does not match the hub's list (SHA-256). Nothing was written."; changed = true; continue }
+                guard p.product == f.product else { problem = "The package identity is \(p.product), the hub's list says \(f.product). Nothing was written."; changed = true; continue }
+                try? data.write(to: url, options: .atomic)
+                return p
+            } catch FM1Error.cancelled {
+                throw FM1Error.cancelled
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+        if Task.isCancelled { throw FM1Error.cancelled }
+        let tail = changed ? " \(f.name)'s release may have changed since the hub listed it: its maker's page has it, and the app reads the hub's list again once a day." : ""
+        throw FM1Error.package(problem + tail)
     }
 
     /// The package of a release the catalogue names by its tag only: that release's .fwsc with the listed size and
