@@ -159,7 +159,7 @@ final class HubTermsTests: XCTestCase {
         XCTAssertEqual(HubAPI.credit, "Firmware list: The Firmware Hub – thefirmwarehub.com")
         XCTAssertEqual(HubAPI.site.absoluteString, "https://thefirmwarehub.com/")
         XCTAssertEqual(HubAPI.listLicence.absoluteString, "https://creativecommons.org/licenses/by/4.0/")
-        XCTAssertTrue(HubAPI.listChanges.hasPrefix("Changed:"))
+        XCTAssertTrue(HubAPI.listChanges.hasPrefix("Changes:"))
     }
 
     func testHTTPProblems() {

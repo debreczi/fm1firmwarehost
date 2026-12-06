@@ -246,7 +246,7 @@ struct SnapshotDetailView: View {
 
 
 /// This backup's identity can't name its firmware and the device did not say, so the user chooses. The package comes from
-/// the hub, checked against the catalogue.
+/// its maker's release (or this phone), checked against the hub's list.
 struct FirmwareChoiceView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(DeviceController.self) private var device

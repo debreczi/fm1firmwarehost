@@ -58,7 +58,12 @@ struct FirmwareListView: View {
                     if showOfficial { OfficialFirmwareCard { latest in prompt = .official(latest: latest, device: device) } }
                     if catalog.firmwares.isEmpty {
                         if catalog.loading { ProgressView("Loading the catalogue…").padding(40) }
-                        else { EmptyState(icon: "wifi.exclamationmark", title: "No catalogue yet", text: [catalog.error, catalog.nextFetchText.map { "The app can read the hub's list again \($0)." } ?? "Pull to refresh."].compactMap { $0 }.joined(separator: " ")) }
+                        else {
+                            TimelineView(.everyMinute) { _ in   // "in 5 minutes" counts down
+                                EmptyState(icon: "wifi.exclamationmark", title: "No catalogue yet",
+                                           text: [catalog.error, catalog.nextFetchText.map { "The app reads the catalogue again \($0)." } ?? "Pull to refresh."].compactMap { $0 }.joined(separator: " "))
+                            }
+                        }
                     } else if filtered.isEmpty {
                         // when the official card above is all the search finds, that is the answer
                         if !showOfficial || filtersHideMatches {
@@ -83,7 +88,7 @@ struct FirmwareListView: View {
             }
             .hubBackground()
             .scrollContentBackground(.hidden)
-            .refreshable { await device.refreshOfficial(force: true); await catalog.refresh() }
+            .refreshable { await device.refreshOfficial(force: true); await catalog.refresh(userAsked: true) }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search name, maker, what it does")
             .navigationTitle("Firmwares")
             .navigationDestination(for: Firmware.self) { FirmwareDetailView(firmware: $0) }
@@ -162,6 +167,14 @@ struct FirmwareListView: View {
             }
             .font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
             HubCredit().font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
+            if !catalog.firmwares.isEmpty {
+                // pull to refresh reads the list only once a day: say when
+                TimelineView(.everyMinute) { _ in
+                    if let next = catalog.nextFetchText {
+                        Text("Next catalogue read \(next).").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
+                    }
+                }
+            }
         }
     }
 

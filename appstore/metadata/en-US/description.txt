@@ -8,7 +8,7 @@ BROWSE
 
 INSTALL
 • One tap to put a firmware on your FM-1 over USB
-• Every package comes from its maker's GitHub release and is checked against its published SHA-256 before a single byte is written
+• Every firmware from the hub's list comes from its maker's GitHub release and is checked against its published SHA-256 before a single byte is written
 • An interrupted install continues where it stopped
 • One tap back to M-VAVE's official firmware, straight from M-VAVE's own download server
 

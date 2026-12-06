@@ -309,7 +309,7 @@ enum HubAPI {
     /// The credit The Firmware Hub asks for wherever its list is shown, its licence, and what this app changes.
     static let credit = "Firmware list: The Firmware Hub – thefirmwarehub.com"
     static let listLicence = URL(string: "https://creativecommons.org/licenses/by/4.0/")!
-    static let listChanges = "Changed: shown in this app's own layout, with its own search, filters and safety labels."
+    static let listChanges = "Changes: this app's own layout, search, filters and safety labels."
 
     /// A path segment with everything but letters, digits and -._~ percent-encoded (a tag can hold a slash or a +).
     static func pathSegment(_ s: String) -> String {

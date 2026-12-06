@@ -42,8 +42,8 @@ struct SettingsView: View {
                     LabeledContent("Catalogue", value: catalog.updated ?? "–")
                     if let next = catalog.nextFetchText { LabeledContent("Next read", value: next) }
                     Button("Delete the package cache", role: .destructive) { confirmClear = true }
-                    Button("Refresh the catalogue") { Task { await catalog.refresh() } }
-                        .disabled(catalog.loading || !catalog.isDue)
+                    Button("Refresh the catalogue") { Task { await catalog.refresh(userAsked: true) } }
+                        .disabled(catalog.loading || !catalog.canReadNow)
                 } header: { Text("Storage") } footer: { Text("The app reads the hub's firmware list at most once a day, as The Firmware Hub asks. Backups are never deleted here: each has its own Delete button. Everything lives on this iPhone; nothing is sent anywhere, there is no account.") }
 
                 Section {
@@ -57,7 +57,7 @@ struct SettingsView: View {
 
                 Section {
                     HubCredit()
-                    Text("FM-1 Hub for iPhone is an independent app, not The Firmware Hub. It shows the hub's firmware list on your phone and installs firmwares over USB with the same update protocol the hub and M-VAVE's updater use. Each package comes from its maker's GitHub release, M-VAVE's V15 from M-VAVE's own repository, and the app checks the SHA-256 the hub lists before anything is written.")
+                    Text("FM-1 Hub for iPhone is an independent app, not The Firmware Hub. It shows the hub's firmware list on your phone and installs firmwares over USB with the same update protocol the hub and M-VAVE's updater use. Each firmware from the hub's list comes from its maker's GitHub release and must match the SHA-256 the hub lists before anything is written. M-VAVE's V15 comes from M-VAVE's own repository on GitHub, their latest firmware from their download server.")
                     Text("Every firmware is its author's work and responsibility. Neither the hub nor this app reviews what a firmware does. Flashing can leave a device needing a rescue: read the knowledge base first and keep the official V15 at hand.")
                     Text("The update and backup protocol code in this app is a port of GPL-3.0 code by Leo Kuroshita (Hügelton Instruments) from the hub's installer and the Felucca web editor, and as carried on in the SLOOP web editor. The app is therefore distributed under the GPL-3.0 too.")
                     Text("FM-1 Hub for iPhone · Copyright (C) 2026 Janos Debreczi. This program comes with ABSOLUTELY NO WARRANTY. It is free software, and you are welcome to redistribute it under the GNU General Public License version 3; the licence and the complete source are in the repository linked above.")

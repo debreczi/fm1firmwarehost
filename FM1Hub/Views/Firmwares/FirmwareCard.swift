@@ -87,7 +87,7 @@ struct FirmwareCard: View {
                         Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }
                             .buttonStyle(SecondaryButtonStyle())
                     } else {
-                        Text("Not on a GitHub release").font(.system(size: 13, design: .rounded)).foregroundStyle(Theme.textFaint)
+                        Text("No GitHub release to install from").font(.system(size: 13, design: .rounded)).foregroundStyle(Theme.textFaint)
                             .frame(maxWidth: .infinity)
                     }
                 } else {

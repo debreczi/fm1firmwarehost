@@ -10,7 +10,7 @@ WARRANTY; see the GNU General Public License in `LICENSE` for details.
 ## Third-party code
 
 The update and backup protocol code in `FM1Hub/Protocol/` is a Swift port of GPL-3.0-only code by Leo Kuroshita
-(@kurogedelic), Hügelton Instruments, from the installer of The FM-1 Firmware Hub (thefirmwarehub.com) and the Felucca
+(@kurogedelic), Hügelton Instruments, from the installer of The Firmware Hub (thefirmwarehub.com) and the Felucca
 web editor (github.com/hugelton/Felucca), and of the same author's code as carried on in the GPL-3.0 SLOOP web editor
 (github.com/isod89/sloop-fm1). Each ported file carries its SPDX header and the original copyright notice.
 

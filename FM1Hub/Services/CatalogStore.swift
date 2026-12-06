@@ -23,6 +23,9 @@ final class CatalogStore {
     private(set) var fetchedAt: Date?
     private(set) var nextFetch: Date?
 
+    /// The last try got no answer from the hub (offline, no DNS): it never reached the hub, so a person may try again.
+    private var lastTryUnanswered = false
+
     static let fetchedAtKey = "catalogFetchedAt"
     static let nextFetchKey = "catalogNextFetch"
 
@@ -30,6 +33,7 @@ final class CatalogStore {
         fetchedAt = UserDefaults.standard.object(forKey: Self.fetchedAtKey) as? Date
         nextFetch = UserDefaults.standard.object(forKey: Self.nextFetchKey) as? Date
         loadCache()
+        try? FileManager.default.removeItem(at: Paths.caches.appendingPathComponent("catalog.json"))   // where 1.0 kept it
         if firmwares.isEmpty, fetchedAt != nil {
             // the list read earlier is gone from the phone: one new read now, not a day without a list
             fetchedAt = nil
@@ -42,9 +46,13 @@ final class CatalogStore {
     /// May the app read the hub's list now?
     var isDue: Bool { CatalogSchedule.isDue(nextFetch, now: Date()) }
 
+    /// May a person's pull to refresh or Refresh read it now? Also when the phone has no list and the last try never
+    /// reached the hub.
+    var canReadNow: Bool { isDue || (firmwares.isEmpty && lastTryUnanswered) }
+
     /// "in 3 hours": when the app may read the list again, while it may not.
     var nextFetchText: String? {
-        guard !isDue, let n = nextFetch else { return nil }
+        guard !canReadNow, let n = nextFetch else { return nil }
         return n.formatted(.relative(presentation: .named))
     }
 
@@ -55,14 +63,16 @@ final class CatalogStore {
         apply(data, fresh: false)
     }
 
-    /// Reads the hub's list when it is due (`CatalogSchedule`), whoever asks: a launch, pull to refresh or Settings.
+    /// Reads the hub's list when it is due (`CatalogSchedule`): at launch, back in front, pull to refresh or Settings.
+    /// `userAsked`: a person's pull to refresh or Refresh, which may also retry a try that never reached the hub.
     /// Otherwise the copy on the phone stays.
-    func refresh() async {
-        if loading || !isDue { return }
+    func refresh(userAsked: Bool = false) async {
+        if loading || !(isDue || (userAsked && canReadNow)) { return }
         loading = true
         error = nil
         defer { loading = false }
         var outcome = CatalogSchedule.Outcome.failed
+        var answered = false
         do {
             var req = URLRequest(url: HubAPI.catalog)
             req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -70,15 +80,17 @@ final class CatalogStore {
             req.setValue(HubAPI.userAgent, forHTTPHeaderField: "User-Agent")
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            answered = true
             if http.statusCode == 429 {
                 outcome = .limited(CatalogSchedule.retryAfter(http.value(forHTTPHeaderField: "Retry-After"), now: Date()))
                 if firmwares.isEmpty { error = "The Firmware Hub limits how often apps read its list." }
             } else if (200..<300).contains(http.statusCode) {
                 if apply(data) {
                     outcome = .ok
-                    try? data.write(to: Paths.catalogCache, options: .atomic)
-                    fetchedAt = Date()
-                    UserDefaults.standard.set(fetchedAt, forKey: Self.fetchedAtKey)
+                    if (try? data.write(to: Paths.catalogCache, options: .atomic)) != nil {
+                        fetchedAt = Date()
+                        UserDefaults.standard.set(fetchedAt, forKey: Self.fetchedAtKey)
+                    }
                 } else {
                     // read, but unusable: with a list on the phone, not again today; without one, a new try soon
                     outcome = firmwares.isEmpty ? .failed : .ok
@@ -88,8 +100,10 @@ final class CatalogStore {
                 throw URLError(.badServerResponse)
             }
         } catch {
+            if !answered, error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             self.error = firmwares.isEmpty ? "The catalogue could not be loaded: \(error.localizedDescription)" : nil
         }
+        lastTryUnanswered = !answered
         nextFetch = CatalogSchedule.next(after: outcome, now: Date(), haveList: !firmwares.isEmpty)
         UserDefaults.standard.set(nextFetch, forKey: Self.nextFetchKey)
     }

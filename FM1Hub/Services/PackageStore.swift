@@ -54,7 +54,7 @@ final class PackageStore {
             } catch FM1Error.cancelled {
                 throw FM1Error.cancelled
             } catch {
-                problem = error.localizedDescription
+                if !changed { problem = error.localizedDescription }   // a file that differs from the list says more
             }
         }
         if Task.isCancelled { throw FM1Error.cancelled }

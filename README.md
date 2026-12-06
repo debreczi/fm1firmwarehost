@@ -202,8 +202,8 @@ and the hub's [terms for apps](https://thefirmwarehub.com/kb/#catalog). The app:
 - reads `catalog.json` at most once a day, kept across launches, with a User-Agent that names the app and links this
   repository; when the hub answers 429 it keeps its copy and waits as long as the hub says, between an hour and two days;
 - downloads each package from its maker's GitHub release (the `asset` id, or the release's `.fwsc` of the listed size),
-  and M-VAVE's V15 from m-vave/fm1_open, never from the hub, and checks the SHA-256 the hub lists before anything is
-  written. A firmware with no GitHub release the app can read links to its maker's page instead;
+  and M-VAVE's V15 from m-vave/fm1_open, never from the hub, and checks a listed firmware's SHA-256 against the hub's list before
+  anything is written. A firmware with no GitHub release the app can read links to its maker's page instead;
 - never installs a package marked `"chip": "old"` on an FM-1 that reports another flash chip;
 - follows the list: a firmware the hub drops is no longer offered.
 

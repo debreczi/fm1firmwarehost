@@ -929,10 +929,10 @@ final class DeviceController {
             s.packageNote = "The app had no copy of the hub's firmware list when this backup was made, so it could not tell which firmware this is. Choose it once the app has the list, or pick its file."
             append("no catalogue: no package for \(dev.identity.text)")
         } else if let f = who?.firmware, who?.exact != true, let v = f.versionSaid(in: reportedName) {
-            s.packageNote = "Your FM-1 says it runs \(f.name) \(v). The hub has \(f.version), and the app could not get that version from the maker's releases. Choose the hub's, or pick its file."
+            s.packageNote = "Your FM-1 says it runs \(f.name) \(v). The hub has \(f.version), and the app could not get that version from the maker's releases. Choose the version the hub lists, or pick its file."
             append("\(f.name) \(v) not found")
         } else if ambiguous {
-            s.packageNote = who?.firmware.map { "\($0.name) \($0.version) could not be downloaded from its maker's release. Choose it when the phone is online." }
+            s.packageNote = who?.firmware.map { "\($0.name) \($0.version) could not be downloaded from its maker's release. " + ($0.hasMakerDownload ? "Choose it when the phone is online." : "Pick its file: its maker's page has it.") }
                 ?? "Several firmwares can report \(dev.identity.text), and this one did not say which it is. Choose yours and this backup becomes restorable."
             append("\(dev.identity.text) is ambiguous: no package chosen")
         } else {
