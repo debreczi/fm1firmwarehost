@@ -53,7 +53,7 @@ struct FirmwareDetailView: View {
                         if let u = firmware.makerPage {
                             Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         }
-                        Text("This app downloads packages only from their makers' GitHub releases, and this firmware has none the app can read.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                        Text("This app downloads packages only from their makers' GitHub releases, and this firmware has none the app can read. Download its .fwsc from its maker's page, then use Install a .fwsc from Files on the FM-1 tab.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
                     } else {
                         Button { ask() } label: { Label(onDevice ? "Install again" : "Install on the FM-1", systemImage: "bolt.fill") }
                             .buttonStyle(PrimaryButtonStyle(tint: c)).disabled(device.isBusy)

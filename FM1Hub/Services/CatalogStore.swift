@@ -32,10 +32,12 @@ final class CatalogStore {
     init() {
         fetchedAt = UserDefaults.standard.object(forKey: Self.fetchedAtKey) as? Date
         nextFetch = UserDefaults.standard.object(forKey: Self.nextFetchKey) as? Date
-        loadCache()
-        try? FileManager.default.removeItem(at: Paths.caches.appendingPathComponent("catalog.json"))   // where 1.0 kept it
-        if firmwares.isEmpty, fetchedAt != nil {
-            // the list read earlier is gone from the phone: one new read now, not a day without a list
+        let old = Paths.caches.appendingPathComponent("catalog.json")   // where 1.0 kept it
+        if FileManager.default.fileExists(atPath: Paths.catalogCache.path) { try? FileManager.default.removeItem(at: old) }
+        else { try? FileManager.default.moveItem(at: old, to: Paths.catalogCache) }
+        if !loadCache(), fetchedAt != nil {
+            // the copy read earlier is gone from the phone or can't be read: one new read now, not a day without a
+            // list. fetchedAt comes back only with a copy written, so this happens once per good read.
             fetchedAt = nil
             nextFetch = nil
             UserDefaults.standard.removeObject(forKey: Self.fetchedAtKey)
@@ -58,21 +60,26 @@ final class CatalogStore {
 
     func firmware(id: String) -> Firmware? { firmwares.first { $0.id == id } }
 
-    func loadCache() {
-        guard let data = try? Data(contentsOf: Paths.catalogCache) else { return }
-        apply(data, fresh: false)
+    /// The copy on the phone. false: there is none, or it can't be read.
+    @discardableResult
+    func loadCache() -> Bool {
+        guard let data = try? Data(contentsOf: Paths.catalogCache) else { return false }
+        return apply(data, fresh: false)
     }
+
+    /// Unit tests run inside the app: they never read the hub's list.
+    static let underUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     /// Reads the hub's list when it is due (`CatalogSchedule`): at launch, back in front, pull to refresh or Settings.
     /// `userAsked`: a person's pull to refresh or Refresh, which may also retry a try that never reached the hub.
     /// Otherwise the copy on the phone stays.
     func refresh(userAsked: Bool = false) async {
-        if loading || !(isDue || (userAsked && canReadNow)) { return }
+        if loading || Self.underUnitTests || !(isDue || (userAsked && canReadNow)) { return }
         loading = true
         error = nil
         defer { loading = false }
         var outcome = CatalogSchedule.Outcome.failed
-        var answered = false
+        var reached = true   // false: the request never got to the hub (offline, no DNS, a Wi-Fi login page)
         do {
             var req = URLRequest(url: HubAPI.catalog)
             req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -80,30 +87,33 @@ final class CatalogStore {
             req.setValue(HubAPI.userAgent, forHTTPHeaderField: "User-Agent")
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-            answered = true
-            if http.statusCode == 429 {
+            if http.statusCode == 429 || http.statusCode == 403 {
                 outcome = .limited(CatalogSchedule.retryAfter(http.value(forHTTPHeaderField: "Retry-After"), now: Date()))
                 if firmwares.isEmpty { error = "The Firmware Hub limits how often apps read its list." }
-            } else if (200..<300).contains(http.statusCode) {
-                if apply(data) {
-                    outcome = .ok
-                    if (try? data.write(to: Paths.catalogCache, options: .atomic)) != nil {
-                        fetchedAt = Date()
-                        UserDefaults.standard.set(fetchedAt, forKey: Self.fetchedAtKey)
-                    }
-                } else {
-                    // read, but unusable: with a list on the phone, not again today; without one, a new try soon
-                    outcome = firmwares.isEmpty ? .failed : .ok
-                    error = "The catalogue could not be read."
+            } else if !(200..<300).contains(http.statusCode) {
+                outcome = .unavailable
+                if firmwares.isEmpty { error = "The catalogue could not be loaded (HTTP \(http.statusCode))." }
+            } else if apply(data) {
+                outcome = .ok
+                if (try? data.write(to: Paths.catalogCache, options: .atomic)) != nil {
+                    fetchedAt = Date()
+                    UserDefaults.standard.set(fetchedAt, forKey: Self.fetchedAtKey)
                 }
+            } else if HubAPI.isHub(http.url) {
+                // the hub's answer, in a form this version can't read: the day's read all the same
+                outcome = .ok
+                error = "The hub's latest firmware list could not be read: this version of the app may need an update."
             } else {
-                throw URLError(.badServerResponse)
+                // sent on to another server, such as a Wi-Fi login page: the hub was never reached
+                reached = false
+                if firmwares.isEmpty { error = "The catalogue could not be loaded: the network showed another page. Sign in to the Wi-Fi, then pull to refresh." }
             }
         } catch {
-            if !answered, error is CancellationError || (error as? URLError)?.code == .cancelled { return }
-            self.error = firmwares.isEmpty ? "The catalogue could not be loaded: \(error.localizedDescription)" : nil
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }   // given up on: no try
+            reached = !CatalogSchedule.neverSent(error)
+            if firmwares.isEmpty { self.error = "The catalogue could not be loaded: \(error.localizedDescription)" }
         }
-        lastTryUnanswered = !answered
+        lastTryUnanswered = !reached
         nextFetch = CatalogSchedule.next(after: outcome, now: Date(), haveList: !firmwares.isEmpty)
         UserDefaults.standard.set(nextFetch, forKey: Self.nextFetchKey)
     }
@@ -113,7 +123,8 @@ final class CatalogStore {
     @discardableResult
     func apply(_ data: Data, fresh: Bool = true) -> Bool {
         guard let cat = try? JSONDecoder().decode(Catalog.self, from: data) else { return false }
-        firmwares = cat.firmwares.filter { !$0.pkg.isEmpty && !$0.product.isEmpty }
+        // `pkg` is the hub's own copy, which the app no longer downloads: an entry with a SHA-256 is enough
+        firmwares = cat.firmwares.filter { !$0.product.isEmpty && (!$0.pkg.isEmpty || !$0.sha256.isEmpty) }
         stock = cat.stock
         creators = cat.creators ?? [:]
         updated = cat.updated
@@ -219,6 +230,9 @@ enum CatalogSchedule {
     enum Outcome: Equatable {
         case ok
         case limited(TimeInterval?)
+        /// the hub answered with an error: an hour, list or not
+        case unavailable
+        /// no answer: soon without a list, an hour with one
         case failed
     }
 
@@ -228,8 +242,17 @@ enum CatalogSchedule {
         switch outcome {
         case .ok: return now.addingTimeInterval(day)
         case .limited(let wait): return now.addingTimeInterval(min(max(wait ?? day, 3600), 2 * day))
+        case .unavailable: return now.addingTimeInterval(3600)
         case .failed: return now.addingTimeInterval(haveList ? 3600 : 300)
         }
+    }
+
+    /// Errors that come before the request reaches any server: a person may try again at once.
+    static func neverSent(_ error: Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        let before: [URLError.Code] = [.notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
+                                       .dataNotAllowed, .internationalRoamingOff, .secureConnectionFailed]
+        return before.contains(code)
     }
 
     /// A time further off than any wait the app sets means the clock was set back since: due.

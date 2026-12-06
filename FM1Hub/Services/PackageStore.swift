@@ -26,7 +26,7 @@ final class PackageStore {
         }
         let sources = f.makerDownloads
         guard !sources.isEmpty else {
-            throw FM1Error.package("\(f.name)'s package is not on a GitHub release this app can read. Its maker's page has it.")
+            throw FM1Error.package("\(f.name)'s package is not on a GitHub release this app can read. Its maker's page has it: download its .fwsc there, then use Install a .fwsc from Files on the FM-1 tab.")
         }
         let exact = f.size > 0 ? f.size : nil
         var problem = ""
@@ -58,8 +58,8 @@ final class PackageStore {
             }
         }
         if Task.isCancelled { throw FM1Error.cancelled }
-        let tail = changed ? " \(f.name)'s release may have changed since the hub listed it: its maker's page has it, and the app reads the hub's list again once a day." : ""
-        throw FM1Error.package(problem + tail)
+        let tail = changed ? " \(f.name)'s release may have changed since the hub listed it." : ""
+        throw FM1Error.package(problem + tail + " Its maker's page has it: download its .fwsc there, then use Install a .fwsc from Files on the FM-1 tab.")
     }
 
     /// The package of a release the catalogue names by its tag only: that release's .fwsc with the listed size and

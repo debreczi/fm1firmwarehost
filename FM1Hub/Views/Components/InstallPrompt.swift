@@ -74,9 +74,9 @@ private struct InstallPromptModifier: ViewModifier {
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
-            .alert(ChipGuard.heading(prompt?.verdict ?? .install), isPresented: shown(.refused), presenting: prompt) { _ in
+            .alert(ChipGuard.heading(prompt?.verdict ?? .install), isPresented: shown(.refused), presenting: prompt) { p in
                 Button("OK", role: .cancel) {}
-                Button("Show safe firmwares") { showSafe() }
+                if p.verdict == .refused(FlashChip.newer) { Button("Show safe firmwares") { showSafe() } }
             } message: { p in
                 Text(ChipGuard.text(p.verdict))
             }

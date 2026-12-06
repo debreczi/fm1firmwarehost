@@ -61,7 +61,7 @@ struct FirmwareListView: View {
                         else {
                             TimelineView(.everyMinute) { _ in   // "in 5 minutes" counts down
                                 EmptyState(icon: "wifi.exclamationmark", title: "No catalogue yet",
-                                           text: [catalog.error, catalog.nextFetchText.map { "The app reads the catalogue again \($0)." } ?? "Pull to refresh."].compactMap { $0 }.joined(separator: " "))
+                                           text: [catalog.error, catalog.nextFetchText.map { "Refresh possible again \($0)." } ?? "Pull to refresh."].compactMap { $0 }.joined(separator: " "))
                             }
                         }
                     } else if filtered.isEmpty {
@@ -168,10 +168,13 @@ struct FirmwareListView: View {
             .font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
             HubCredit().font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
             if !catalog.firmwares.isEmpty {
+                if let e = catalog.error {
+                    Text("\(e) The list here is from \(catalog.updated ?? "an earlier read").").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.warn)
+                }
                 // pull to refresh reads the list only once a day: say when
                 TimelineView(.everyMinute) { _ in
                     if let next = catalog.nextFetchText {
-                        Text("Next catalogue read \(next).").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
+                        Text("Refresh possible again \(next).").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
                     }
                 }
             }

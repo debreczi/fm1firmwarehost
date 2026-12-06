@@ -1,6 +1,6 @@
 # Privacy policy — FM-1 Hub
 
-_Last updated: 28 October 2026_
+_Last updated: 6 December 2026_
 
 **FM-1 Hub collects no personal data.** There is no account, no sign-in, no analytics, no advertising and no tracking.
 

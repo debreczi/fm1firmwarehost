@@ -279,6 +279,12 @@ struct Catalog: Codable {
 enum HubAPI {
     static let base = URL(string: "https://thefirmwarehub.com/")!
     static let catalog = URL(string: "https://thefirmwarehub.com/catalog.json")!
+
+    /// Did this answer come from the hub, and not from a page the network put in between?
+    static func isHub(_ url: URL?) -> Bool {
+        guard let h = url?.host?.lowercased() else { return false }
+        return h == "thefirmwarehub.com" || h.hasSuffix(".thefirmwarehub.com")
+    }
     static let site = URL(string: "https://thefirmwarehub.com/")!
     static let knowledgeBase = URL(string: "https://thefirmwarehub.com/kb/")!
     static let creatorsPage = URL(string: "https://thefirmwarehub.com/creators/")!
