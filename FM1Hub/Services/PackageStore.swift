@@ -17,6 +17,9 @@ final class PackageStore {
 
     // MARK: The makers
 
+    /// Where a package downloaded by hand goes.
+    static let filesHint = "download its .fwsc there, then use “FM-1 tab › More and log › Install a .fwsc from Files”."
+
     /// The package of a catalogue firmware: from disk when it is there and still matches, else from its maker's GitHub
     /// release (`Firmware.makerDownload`), never from the hub. The SHA-256 the hub lists has to match.
     func package(for f: Firmware, onProgress: ((Double) -> Void)? = nil) async throws -> FWSCPackage {
@@ -26,11 +29,12 @@ final class PackageStore {
         }
         let sources = f.makerDownloads
         guard !sources.isEmpty else {
-            throw FM1Error.package("\(f.name)'s package is not on a GitHub release this app can read. Its maker's page has it: download its .fwsc there, then use Install a .fwsc from Files on the FM-1 tab.")
+            throw FM1Error.package("\(f.name)'s package is not on a GitHub release this app can read." + (f.makerPage == nil ? "" : " Its maker's page has it: \(Self.filesHint)"))
         }
         let exact = f.size > 0 ? f.size : nil
         var problem = ""
         var changed = false   // a file there that is not the one the hub listed
+        var offline = false   // the last try got no answer at all
         // the next place when one fails: a maker can replace or remove a release file after the hub listed it
         for source in sources {
             if Task.isCancelled { throw FM1Error.cancelled }
@@ -54,12 +58,15 @@ final class PackageStore {
             } catch FM1Error.cancelled {
                 throw FM1Error.cancelled
             } catch {
+                offline = error is URLError
                 if !changed { problem = error.localizedDescription }   // a file that differs from the list says more
             }
         }
         if Task.isCancelled { throw FM1Error.cancelled }
-        let tail = changed ? " \(f.name)'s release may have changed since the hub listed it." : ""
-        throw FM1Error.package(problem + tail + " Its maker's page has it: download its .fwsc there, then use Install a .fwsc from Files on the FM-1 tab.")
+        // a changed file is no file to install by hand: the hub's list has to catch up first
+        let next = changed ? " \(f.name)'s release may have changed since the hub listed it: try again once the hub lists it. The app reads the hub's list once a day."
+            : offline || f.makerPage == nil ? "" : " Its maker's page may have it: \(Self.filesHint)"
+        throw FM1Error.package(problem + next)
     }
 
     /// The package of a release the catalogue names by its tag only: that release's .fwsc with the listed size and
@@ -74,7 +81,7 @@ final class PackageStore {
         guard code == 200, let release = try? JSONDecoder().decode(Release.self, from: body) else {
             throw FM1Error.package(Self.httpProblem(code == 200 ? -1 : code, what: "\(f.name)'s release on GitHub could not be read"))
         }
-        let files = release.assets.filter { $0.name.lowercased().hasSuffix(".fwsc") && $0.size == f.size }
+        let files = release.assets.filter { $0.name.lowercased().hasSuffix(".fwsc") && (f.size <= 0 || $0.size == f.size) }
         for a in files.prefix(4) {
             if Task.isCancelled { throw FM1Error.cancelled }
             guard let u = URL(string: a.browser_download_url), u.scheme == "https" else { continue }

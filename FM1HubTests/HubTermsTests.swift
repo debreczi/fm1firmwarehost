@@ -39,6 +39,8 @@ final class HubTermsTests: XCTestCase {
         XCTAssertEqual(elsewhere.makerDownload, .none, "only GitHub releases")
         let plain = try firmware("", pkg: "http://github.com/a/b/releases/download/v1/x.fwsc")
         XCTAssertEqual(plain.makerDownload, .none, "only over HTTPS")
+        let notARelease = try firmware("", pkg: "https://github.com/a/b/blob/main/releases/download/x.fwsc")
+        XCTAssertEqual(notARelease.makerDownload, .none, "only a release download")
     }
 
     func testEverySourceInTheOrderTheAppTriesThem() throws {
@@ -114,24 +116,20 @@ final class HubTermsTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(CatalogSchedule.next(after: .ok, now: now, haveList: true), now.addingTimeInterval(86_400))
         XCTAssertEqual(CatalogSchedule.next(after: .ok, now: now, haveList: false), now.addingTimeInterval(86_400))
-        XCTAssertEqual(CatalogSchedule.next(after: .failed, now: now, haveList: true), now.addingTimeInterval(3600))
+        XCTAssertEqual(CatalogSchedule.next(after: .failed, now: now, haveList: true), now.addingTimeInterval(86_400), "with a list, once a day after an error too")
         XCTAssertEqual(CatalogSchedule.next(after: .failed, now: now, haveList: false), now.addingTimeInterval(300))
     }
 
-    func testAnErrorFromTheHubWaitsAnHour() {
+    func testAnErrorFromTheHub() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(CatalogSchedule.next(after: .unavailable, now: now, haveList: false), now.addingTimeInterval(3600))
-        XCTAssertEqual(CatalogSchedule.next(after: .unavailable, now: now, haveList: true), now.addingTimeInterval(3600))
+        XCTAssertEqual(CatalogSchedule.next(after: .unavailable, now: now, haveList: true), now.addingTimeInterval(86_400))
         XCTAssertTrue(CatalogSchedule.neverSent(URLError(.notConnectedToInternet)))
         XCTAssertTrue(CatalogSchedule.neverSent(URLError(.cannotFindHost)))
         XCTAssertFalse(CatalogSchedule.neverSent(URLError(.timedOut)), "the hub may have served it")
         XCTAssertFalse(CatalogSchedule.neverSent(URLError(.networkConnectionLost)))
         XCTAssertFalse(CatalogSchedule.neverSent(CocoaError(.fileReadUnknown)))
-        XCTAssertTrue(HubAPI.isHub(URL(string: "https://thefirmwarehub.com/catalog.json")))
-        XCTAssertTrue(HubAPI.isHub(URL(string: "https://www.thefirmwarehub.com/catalog.json")))
-        XCTAssertFalse(HubAPI.isHub(URL(string: "https://login.hotel-wifi.example/")))
-        XCTAssertFalse(HubAPI.isHub(URL(string: "https://notthefirmwarehub.com/")))
-        XCTAssertFalse(HubAPI.isHub(nil))
+        XCTAssertTrue(CatalogSchedule.neverSent(URLError(.serverCertificateUntrusted)), "a Wi-Fi login page in between")
     }
 
     func testTheHubSaysWhenToComeBack() {

@@ -40,13 +40,14 @@ struct SettingsView: View {
                     LabeledContent("Packages", value: ByteCountFormatter.string(fromByteCount: cacheSize, countStyle: .file))
                     LabeledContent("Backups", value: ByteCountFormatter.string(fromByteCount: library.snapshotsSize(), countStyle: .file))
                     LabeledContent("Catalogue", value: catalog.updated ?? "–")
+                    if let e = catalog.error { Text(e).font(.system(size: 13)).foregroundStyle(Theme.warn) }
                     TimelineView(.everyMinute) { _ in
-                        LabeledContent("Refresh possible", value: catalog.nextFetchText ?? "now")
+                        LabeledContent("Next refresh", value: catalog.nextFetchText ?? "now")
                     }
                     Button("Delete the package cache", role: .destructive) { confirmClear = true }
                     TimelineView(.everyMinute) { _ in
-                        Button("Refresh the catalogue") { Task { await catalog.refresh(userAsked: true) } }
-                            .disabled(catalog.loading || !catalog.canReadNow)
+                        Button("Refresh the catalogue") { Task { await catalog.refresh() } }
+                            .disabled(catalog.loading || !catalog.isDue)
                     }
                 } header: { Text("Storage") } footer: { Text("The app reads the hub's firmware list at most once a day, as The Firmware Hub asks. Backups are never deleted here: each has its own Delete button. Everything lives on this iPhone; nothing is sent anywhere, there is no account.") }
 

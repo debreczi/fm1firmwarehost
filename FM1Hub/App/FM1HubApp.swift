@@ -28,7 +28,7 @@ struct FM1HubApp: App {
                     if Demo.isOn {
                         // the first launch loads the catalogue from the network: wait for it
                         for _ in 0..<60 where catalog.firmwares.isEmpty {
-                            await catalog.refresh(userAsked: true)   // again only after a try that never reached the hub
+                            await catalog.refresh()   // again only while no try has reached the hub
                             if catalog.firmwares.isEmpty { try? await Task.sleep(nanoseconds: 500_000_000) }
                         }
                         library.seedDemo(catalog: catalog)

@@ -165,7 +165,7 @@ enum ChipGuard {
         case .warn(.unknownChip(let id)):
             return "Your FM-1 reports \(chipPhrase(id)). The app can't tell whether this firmware supports it. If it doesn't, it may brick your FM-1."
         case .refused(let id):
-            return "Your FM-1 has \(chipPhrase(id)), and this firmware is made for the first FM-1s only: it may brick your FM-1. Nothing was installed, and the app never installs these on it."
+            return "Your FM-1 has \(chipPhrase(id)), and this firmware is made for the first FM-1s only: it may brick your FM-1. Nothing was installed: the app never installs firmwares for the first FM-1s on it."
                 + (id == FlashChip.newer ? " Firmwares marked “newer FM-1s too” work on it." : "")
         }
     }

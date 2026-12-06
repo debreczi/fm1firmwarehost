@@ -23,9 +23,6 @@ final class CatalogStore {
     private(set) var fetchedAt: Date?
     private(set) var nextFetch: Date?
 
-    /// The last try got no answer from the hub (offline, no DNS): it never reached the hub, so a person may try again.
-    private var lastTryUnanswered = false
-
     static let fetchedAtKey = "catalogFetchedAt"
     static let nextFetchKey = "catalogNextFetch"
 
@@ -48,13 +45,9 @@ final class CatalogStore {
     /// May the app read the hub's list now?
     var isDue: Bool { CatalogSchedule.isDue(nextFetch, now: Date()) }
 
-    /// May a person's pull to refresh or Refresh read it now? Also when the phone has no list and the last try never
-    /// reached the hub.
-    var canReadNow: Bool { isDue || (firmwares.isEmpty && lastTryUnanswered) }
-
     /// "in 3 hours": when the app may read the list again, while it may not.
     var nextFetchText: String? {
-        guard !canReadNow, let n = nextFetch else { return nil }
+        guard !isDue, let n = nextFetch else { return nil }
         return n.formatted(.relative(presentation: .named))
     }
 
@@ -69,51 +62,46 @@ final class CatalogStore {
 
     /// Unit tests run inside the app: they never read the hub's list.
     static let underUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        || NSClassFromString("XCTestCase") != nil
 
     /// Reads the hub's list when it is due (`CatalogSchedule`): at launch, back in front, pull to refresh or Settings.
-    /// `userAsked`: a person's pull to refresh or Refresh, which may also retry a try that never reached the hub.
     /// Otherwise the copy on the phone stays.
-    func refresh(userAsked: Bool = false) async {
-        if loading || Self.underUnitTests || !(isDue || (userAsked && canReadNow)) { return }
+    func refresh() async {
+        if loading || Self.underUnitTests || !isDue { return }
         loading = true
         error = nil
         defer { loading = false }
         var outcome = CatalogSchedule.Outcome.failed
-        var reached = true   // false: the request never got to the hub (offline, no DNS, a Wi-Fi login page)
         do {
             var req = URLRequest(url: HubAPI.catalog)
             req.cachePolicy = .reloadIgnoringLocalCacheData
             req.timeoutInterval = 20
             req.setValue(HubAPI.userAgent, forHTTPHeaderField: "User-Agent")
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            let request = req
+            let (data, resp) = try await Task { try await URLSession.shared.data(for: request) }.value
             guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
             if http.statusCode == 429 || http.statusCode == 403 {
                 outcome = .limited(CatalogSchedule.retryAfter(http.value(forHTTPHeaderField: "Retry-After"), now: Date()))
-                if firmwares.isEmpty { error = "The Firmware Hub limits how often apps read its list." }
+                error = "The Firmware Hub limits how often apps read its list."
             } else if !(200..<300).contains(http.statusCode) {
                 outcome = .unavailable
-                if firmwares.isEmpty { error = "The catalogue could not be loaded (HTTP \(http.statusCode))." }
+                error = "The catalogue could not be loaded (HTTP \(http.statusCode))."
             } else if apply(data) {
                 outcome = .ok
                 if (try? data.write(to: Paths.catalogCache, options: .atomic)) != nil {
                     fetchedAt = Date()
                     UserDefaults.standard.set(fetchedAt, forKey: Self.fetchedAtKey)
                 }
-            } else if HubAPI.isHub(http.url) {
-                // the hub's answer, in a form this version can't read: the day's read all the same
+            } else {
+                // an answer in a form this version can't read: the day's read all the same
                 outcome = .ok
                 error = "The hub's latest firmware list could not be read: this version of the app may need an update."
-            } else {
-                // sent on to another server, such as a Wi-Fi login page: the hub was never reached
-                reached = false
-                if firmwares.isEmpty { error = "The catalogue could not be loaded: the network showed another page. Sign in to the Wi-Fi, then pull to refresh." }
             }
         } catch {
-            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }   // given up on: no try
-            reached = !CatalogSchedule.neverSent(error)
-            if firmwares.isEmpty { self.error = "The catalogue could not be loaded: \(error.localizedDescription)" }
+            self.error = "The catalogue could not be loaded: \(error.localizedDescription)"
+            // offline, no DNS, a network that won't let it through: nothing reached the hub, so the read stays due
+            if CatalogSchedule.neverSent(error) { return }
         }
-        lastTryUnanswered = !reached
         nextFetch = CatalogSchedule.next(after: outcome, now: Date(), haveList: !firmwares.isEmpty)
         UserDefaults.standard.set(nextFetch, forKey: Self.nextFetchKey)
     }
@@ -230,9 +218,9 @@ enum CatalogSchedule {
     enum Outcome: Equatable {
         case ok
         case limited(TimeInterval?)
-        /// the hub answered with an error: an hour, list or not
+        /// the hub answered with an error: with a list, tomorrow; without one, in an hour
         case unavailable
-        /// no answer: soon without a list, an hour with one
+        /// no answer, perhaps after reaching the hub (a timeout): with a list, tomorrow; without one, in 5 minutes
         case failed
     }
 
@@ -242,16 +230,19 @@ enum CatalogSchedule {
         switch outcome {
         case .ok: return now.addingTimeInterval(day)
         case .limited(let wait): return now.addingTimeInterval(min(max(wait ?? day, 3600), 2 * day))
-        case .unavailable: return now.addingTimeInterval(3600)
-        case .failed: return now.addingTimeInterval(haveList ? 3600 : 300)
+        case .unavailable: return now.addingTimeInterval(haveList ? day : 3600)
+        case .failed: return now.addingTimeInterval(haveList ? day : 300)
         }
     }
 
-    /// Errors that come before the request reaches any server: a person may try again at once.
+    /// Errors that come before the hub serves anything: no connection, no DNS, or a network in between whose
+    /// certificate isn't the hub's (a Wi-Fi login page). Such a try doesn't count.
     static func neverSent(_ error: Error) -> Bool {
         guard let code = (error as? URLError)?.code else { return false }
         let before: [URLError.Code] = [.notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
-                                       .dataNotAllowed, .internationalRoamingOff, .secureConnectionFailed]
+                                       .dataNotAllowed, .internationalRoamingOff, .secureConnectionFailed,
+                                       .serverCertificateUntrusted, .serverCertificateHasBadDate,
+                                       .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot]
         return before.contains(code)
     }
 

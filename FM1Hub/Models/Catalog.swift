@@ -125,7 +125,8 @@ struct Firmware: Codable, Identifiable, Hashable {
     /// of the listed size. The SHA-256 the hub lists is checked whatever the source.
     var makerDownloads: [MakerDownload] {
         var out: [MakerDownload] = []
-        if let u = URL(string: pkg), u.scheme == "https", u.host?.lowercased() == "github.com", u.path.contains("/releases/download/") {
+        if let u = URL(string: pkg), u.scheme == "https", u.host?.lowercased() == "github.com",
+           u.pathComponents.count >= 7, u.pathComponents[3] == "releases", u.pathComponents[4] == "download" {
             out.append(.direct(u))
         }
         let page = Firmware.gitHubRelease(release)
@@ -279,12 +280,6 @@ struct Catalog: Codable {
 enum HubAPI {
     static let base = URL(string: "https://thefirmwarehub.com/")!
     static let catalog = URL(string: "https://thefirmwarehub.com/catalog.json")!
-
-    /// Did this answer come from the hub, and not from a page the network put in between?
-    static func isHub(_ url: URL?) -> Bool {
-        guard let h = url?.host?.lowercased() else { return false }
-        return h == "thefirmwarehub.com" || h.hasSuffix(".thefirmwarehub.com")
-    }
     static let site = URL(string: "https://thefirmwarehub.com/")!
     static let knowledgeBase = URL(string: "https://thefirmwarehub.com/kb/")!
     static let creatorsPage = URL(string: "https://thefirmwarehub.com/creators/")!

@@ -61,7 +61,7 @@ struct FirmwareListView: View {
                         else {
                             TimelineView(.everyMinute) { _ in   // "in 5 minutes" counts down
                                 EmptyState(icon: "wifi.exclamationmark", title: "No catalogue yet",
-                                           text: [catalog.error, catalog.nextFetchText.map { "Refresh possible again \($0)." } ?? "Pull to refresh."].compactMap { $0 }.joined(separator: " "))
+                                           text: [catalog.error, catalog.nextFetchText.map { "You can refresh again \($0)." } ?? "Pull to refresh."].compactMap { $0 }.joined(separator: " "))
                             }
                         }
                     } else if filtered.isEmpty {
@@ -88,7 +88,7 @@ struct FirmwareListView: View {
             }
             .hubBackground()
             .scrollContentBackground(.hidden)
-            .refreshable { await device.refreshOfficial(force: true); await catalog.refresh(userAsked: true) }
+            .refreshable { await device.refreshOfficial(force: true); await catalog.refresh() }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search name, maker, what it does")
             .navigationTitle("Firmwares")
             .navigationDestination(for: Firmware.self) { FirmwareDetailView(firmware: $0) }
@@ -174,7 +174,7 @@ struct FirmwareListView: View {
                 // pull to refresh reads the list only once a day: say when
                 TimelineView(.everyMinute) { _ in
                     if let next = catalog.nextFetchText {
-                        Text("Refresh possible again \(next).").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
+                        Text("You can refresh again \(next).").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
                     }
                 }
             }
