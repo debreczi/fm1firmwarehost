@@ -28,6 +28,8 @@ final class CatalogStore {
     /// Why the last read failed, kept so a relaunch still says why the app is waiting.
     static let errorKey = "catalogError"
     static let errorBuildKey = "catalogErrorBuild"
+    /// The last read got a list this version can't read: a flag, so later versions needn't match the wording.
+    static let unreadableKey = "catalogUnreadable"
     static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
     static let unreadable = "The hub's latest firmware list could not be read: this version of the app may need an update."
 
@@ -37,7 +39,7 @@ final class CatalogStore {
         error = UserDefaults.standard.string(forKey: Self.errorKey)
         if error != nil, UserDefaults.standard.string(forKey: Self.errorBuildKey) != Self.build {
             // the app was updated since that read failed: the old reason no longer holds
-            if error == Self.unreadable {
+            if UserDefaults.standard.bool(forKey: Self.unreadableKey) {
                 nextFetch = nil   // the new version may read the list's new form: one read now
                 UserDefaults.standard.removeObject(forKey: Self.nextFetchKey)
             }
@@ -125,6 +127,7 @@ final class CatalogStore {
     private func keepError() {
         UserDefaults.standard.set(error, forKey: Self.errorKey)
         UserDefaults.standard.set(error == nil ? nil : Self.build, forKey: Self.errorBuildKey)
+        UserDefaults.standard.set(error == Self.unreadable, forKey: Self.unreadableKey)
     }
 
     /// `fresh`: the hub's catalogue of now, which the app's record of its word follows; a cached copy may be older,
