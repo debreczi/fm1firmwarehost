@@ -27,11 +27,23 @@ final class CatalogStore {
     static let nextFetchKey = "catalogNextFetch"
     /// Why the last read failed, kept so a relaunch still says why the app is waiting.
     static let errorKey = "catalogError"
+    static let errorBuildKey = "catalogErrorBuild"
+    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+    static let unreadable = "The hub's latest firmware list could not be read: this version of the app may need an update."
 
     init() {
         fetchedAt = UserDefaults.standard.object(forKey: Self.fetchedAtKey) as? Date
         nextFetch = UserDefaults.standard.object(forKey: Self.nextFetchKey) as? Date
         error = UserDefaults.standard.string(forKey: Self.errorKey)
+        if error != nil, UserDefaults.standard.string(forKey: Self.errorBuildKey) != Self.build {
+            // the app was updated since that read failed: the old reason no longer holds
+            if error == Self.unreadable {
+                nextFetch = nil   // the new version may read the list's new form: one read now
+                UserDefaults.standard.removeObject(forKey: Self.nextFetchKey)
+            }
+            error = nil
+            keepError()
+        }
         let old = Paths.caches.appendingPathComponent("catalog.json")   // where 1.0 kept it
         if FileManager.default.fileExists(atPath: Paths.catalogCache.path) { try? FileManager.default.removeItem(at: old) }
         else { try? FileManager.default.moveItem(at: old, to: Paths.catalogCache) }
@@ -73,7 +85,7 @@ final class CatalogStore {
         if loading || Self.underUnitTests || !isDue { return }
         loading = true
         error = nil
-        defer { loading = false; UserDefaults.standard.set(error, forKey: Self.errorKey) }
+        defer { loading = false; keepError() }
         var outcome = CatalogSchedule.Outcome.failed
         do {
             var req = URLRequest(url: HubAPI.catalog)
@@ -98,7 +110,7 @@ final class CatalogStore {
             } else {
                 // an answer in a form this version can't read: the day's read all the same
                 outcome = .ok
-                error = "The hub's latest firmware list could not be read: this version of the app may need an update."
+                error = Self.unreadable
             }
         } catch {
             self.error = "The catalogue could not be loaded: \(error.localizedDescription)"
@@ -107,6 +119,12 @@ final class CatalogStore {
         }
         nextFetch = CatalogSchedule.next(after: outcome, now: Date(), haveList: !firmwares.isEmpty)
         UserDefaults.standard.set(nextFetch, forKey: Self.nextFetchKey)
+    }
+
+    /// Kept with the build that saw it, so an app update starts without it.
+    private func keepError() {
+        UserDefaults.standard.set(error, forKey: Self.errorKey)
+        UserDefaults.standard.set(error == nil ? nil : Self.build, forKey: Self.errorBuildKey)
     }
 
     /// `fresh`: the hub's catalogue of now, which the app's record of its word follows; a cached copy may be older,
