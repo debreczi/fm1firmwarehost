@@ -25,10 +25,13 @@ final class CatalogStore {
 
     static let fetchedAtKey = "catalogFetchedAt"
     static let nextFetchKey = "catalogNextFetch"
+    /// Why the last read failed, kept so a relaunch still says why the app is waiting.
+    static let errorKey = "catalogError"
 
     init() {
         fetchedAt = UserDefaults.standard.object(forKey: Self.fetchedAtKey) as? Date
         nextFetch = UserDefaults.standard.object(forKey: Self.nextFetchKey) as? Date
+        error = UserDefaults.standard.string(forKey: Self.errorKey)
         let old = Paths.caches.appendingPathComponent("catalog.json")   // where 1.0 kept it
         if FileManager.default.fileExists(atPath: Paths.catalogCache.path) { try? FileManager.default.removeItem(at: old) }
         else { try? FileManager.default.moveItem(at: old, to: Paths.catalogCache) }
@@ -70,7 +73,7 @@ final class CatalogStore {
         if loading || Self.underUnitTests || !isDue { return }
         loading = true
         error = nil
-        defer { loading = false }
+        defer { loading = false; UserDefaults.standard.set(error, forKey: Self.errorKey) }
         var outcome = CatalogSchedule.Outcome.failed
         do {
             var req = URLRequest(url: HubAPI.catalog)
