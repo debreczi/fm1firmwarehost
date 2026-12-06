@@ -49,14 +49,21 @@ struct FirmwareDetailView: View {
                     if firmware.needsOwnInstaller, let u = firmware.install.flatMap(URL.init) {
                         Link(destination: u) { Label("Install with its own installer", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         Text("This firmware is installed by its maker's own page: the package alone is not all of it.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                    } else if !firmware.hasMakerDownload, !PackageStore.shared.isCached(firmware) {
+                        if let u = firmware.makerPage {
+                            Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
+                        }
+                        Text("This app downloads packages only from their makers' GitHub releases, and this firmware has none the app can read." + (firmware.makerPage == nil ? "" : " On its maker's page, \(PackageStore.filesHint)")).font(.system(size: 12)).foregroundStyle(Theme.textFaint)
                     } else {
                         Button { ask() } label: { Label(onDevice ? "Install again" : "Install on the FM-1", systemImage: "bolt.fill") }
                             .buttonStyle(PrimaryButtonStyle(tint: c)).disabled(device.isBusy)
                     }
-                    Button { save() } label: {
-                        Label(PackageStore.shared.isCached(firmware) ? "Package saved for offline use" : (saving ? "Saving…" : "Save package for offline use"), systemImage: PackageStore.shared.isCached(firmware) ? "checkmark.circle" : "arrow.down.circle")
+                    if firmware.hasMakerDownload || PackageStore.shared.isCached(firmware) {
+                        Button { save() } label: {
+                            Label(PackageStore.shared.isCached(firmware) ? "Package saved for offline use" : (saving ? "Saving…" : "Save package for offline use"), systemImage: PackageStore.shared.isCached(firmware) ? "checkmark.circle" : "arrow.down.circle")
+                        }
+                        .buttonStyle(SecondaryButtonStyle()).disabled(saving || PackageStore.shared.isCached(firmware))
                     }
-                    .buttonStyle(SecondaryButtonStyle()).disabled(saving || PackageStore.shared.isCached(firmware))
                     if !saveMessage.isEmpty { Text(saveMessage).font(.system(size: 12)).foregroundStyle(Theme.textDim) }
                 }
 
@@ -75,7 +82,7 @@ struct FirmwareDetailView: View {
                         Divider().overlay(Theme.stroke)
                         FactRow(label: "By you", value: library.installCount(firmwareId: firmware.id) == 0 ? "never installed" : "installed \(library.installCount(firmwareId: firmware.id))×")
                         Divider().overlay(Theme.stroke)
-                        FactRow(label: "Package", value: "\(firmware.sizeText) · \(firmware.pkg.split(separator: "/").last.map(String.init) ?? firmware.pkg)")
+                        FactRow(label: "Package", value: firmware.pkg.isEmpty ? firmware.sizeText : "\(firmware.sizeText) · \(firmware.pkg.split(separator: "/").last.map(String.init) ?? firmware.pkg)")
                         Divider().overlay(Theme.stroke)
                         FactRow(label: "Identity", value: firmware.product + (firmware.ident.map { " (family \($0))" } ?? ""), mono: true)
                         Divider().overlay(Theme.stroke)
@@ -101,6 +108,7 @@ struct FirmwareDetailView: View {
                         if let u = firmware.site.flatMap(URL.init) { LinkRow(icon: "globe", title: "Project page", url: u) }
                         if let u = firmware.release.flatMap(URL.init) { LinkRow(icon: "shippingbox", title: "Release", url: u) }
                         if let u = firmware.source.flatMap(URL.init) { LinkRow(icon: "chevron.left.forwardslash.chevron.right", title: "Source code", url: u) }
+                        if let u = firmware.repoURL { LinkRow(icon: "folder", title: "Repository", url: u) }
                         if let u = firmware.editor.flatMap(URL.init) { LinkRow(icon: "slider.horizontal.3", title: "Web editor", url: u) }
                         if let u = firmware.play.flatMap(URL.init) { LinkRow(icon: "play.circle", title: "Play in the browser", url: u) }
                         if let u = firmware.cheat.flatMap(URL.init) { LinkRow(icon: "doc.text", title: "Cheat sheet", url: u) }

@@ -18,42 +18,116 @@ final class CatalogStore {
     private(set) var updated: String?
     private(set) var loading = false
     private(set) var error: String?
-    private(set) var lastFetched: Date?
+    /// When the app last read the hub's list, and when it may read it again. The hub's terms ask apps to read it at most
+    /// once a day, so both outlive the app: a launch reads it only when it is due.
+    private(set) var fetchedAt: Date?
+    private(set) var nextFetch: Date?
+
+    static let fetchedAtKey = "catalogFetchedAt"
+    static let nextFetchKey = "catalogNextFetch"
+    /// Why the last read failed, kept so a relaunch still says why the app is waiting.
+    static let errorKey = "catalogError"
+    static let errorBuildKey = "catalogErrorBuild"
+    /// The last read got a list this version can't read: a flag, so later versions needn't match the wording.
+    static let unreadableKey = "catalogUnreadable"
+    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+    static let unreadable = "The hub's latest firmware list could not be read: this version of the app may need an update."
 
     init() {
-        loadCache()
+        fetchedAt = UserDefaults.standard.object(forKey: Self.fetchedAtKey) as? Date
+        nextFetch = UserDefaults.standard.object(forKey: Self.nextFetchKey) as? Date
+        error = UserDefaults.standard.string(forKey: Self.errorKey)
+        if error != nil, UserDefaults.standard.string(forKey: Self.errorBuildKey) != Self.build {
+            // the app was updated since that read failed: the old reason no longer holds
+            if UserDefaults.standard.bool(forKey: Self.unreadableKey) {
+                nextFetch = nil   // the new version may read the list's new form: one read now
+                UserDefaults.standard.removeObject(forKey: Self.nextFetchKey)
+            }
+            error = nil
+            keepError()
+        }
+        let old = Paths.caches.appendingPathComponent("catalog.json")   // where 1.0 kept it
+        if FileManager.default.fileExists(atPath: Paths.catalogCache.path) { try? FileManager.default.removeItem(at: old) }
+        else { try? FileManager.default.moveItem(at: old, to: Paths.catalogCache) }
+        if !loadCache(), fetchedAt != nil {
+            // the copy read earlier is gone from the phone or can't be read: one new read now, not a day without a
+            // list. fetchedAt comes back only with a copy written, so this happens once per good read.
+            fetchedAt = nil
+            nextFetch = nil
+            UserDefaults.standard.removeObject(forKey: Self.fetchedAtKey)
+            UserDefaults.standard.removeObject(forKey: Self.nextFetchKey)
+        }
+    }
+
+    /// May the app read the hub's list now?
+    var isDue: Bool { CatalogSchedule.isDue(nextFetch, now: Date()) }
+
+    /// "in 3 hours": when the app may read the list again, while it may not.
+    var nextFetchText: String? {
+        guard !isDue, let n = nextFetch else { return nil }
+        return n.formatted(.relative(presentation: .named))
     }
 
     func firmware(id: String) -> Firmware? { firmwares.first { $0.id == id } }
 
-    func loadCache() {
-        guard let data = try? Data(contentsOf: Paths.catalogCache) else { return }
-        apply(data, fresh: false)
+    /// The copy on the phone. false: there is none, or it can't be read.
+    @discardableResult
+    func loadCache() -> Bool {
+        guard let data = try? Data(contentsOf: Paths.catalogCache) else { return false }
+        return apply(data, fresh: false)
     }
 
-    func refresh(force: Bool = false) async {
-        if loading { return }
-        if !force, let t = lastFetched, Date().timeIntervalSince(t) < 300, !firmwares.isEmpty { return }
+    /// Unit tests run inside the app: they never read the hub's list.
+    static let underUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        || NSClassFromString("XCTestCase") != nil
+
+    /// Reads the hub's list when it is due (`CatalogSchedule`): at launch, back in front, pull to refresh or Settings.
+    /// Otherwise the copy on the phone stays.
+    func refresh() async {
+        if loading || Self.underUnitTests || !isDue { return }
         loading = true
         error = nil
-        defer { loading = false }
+        defer { loading = false; keepError() }
+        var outcome = CatalogSchedule.Outcome.failed
         do {
             var req = URLRequest(url: HubAPI.catalog)
             req.cachePolicy = .reloadIgnoringLocalCacheData
             req.timeoutInterval = 20
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                throw URLError(.badServerResponse)
-            }
-            if apply(data) {
-                try? data.write(to: Paths.catalogCache, options: .atomic)
-                lastFetched = Date()
+            req.setValue(HubAPI.userAgent, forHTTPHeaderField: "User-Agent")
+            let request = req
+            let (data, resp) = try await Task { try await URLSession.shared.data(for: request) }.value
+            guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            if http.statusCode == 429 || http.statusCode == 403 {
+                outcome = .limited(CatalogSchedule.retryAfter(http.value(forHTTPHeaderField: "Retry-After"), now: Date()))
+                error = "The Firmware Hub limits how often apps read its list."
+            } else if !(200..<300).contains(http.statusCode) {
+                outcome = .unavailable
+                error = "The catalogue could not be loaded (HTTP \(http.statusCode))."
+            } else if apply(data) {
+                outcome = .ok
+                if (try? data.write(to: Paths.catalogCache, options: .atomic)) != nil {
+                    fetchedAt = Date()
+                    UserDefaults.standard.set(fetchedAt, forKey: Self.fetchedAtKey)
+                }
             } else {
-                error = "The catalogue could not be read."
+                // an answer in a form this version can't read: the day's read all the same
+                outcome = .ok
+                error = Self.unreadable
             }
         } catch {
-            self.error = firmwares.isEmpty ? "The catalogue could not be loaded: \(error.localizedDescription)" : nil
+            self.error = "The catalogue could not be loaded: \(error.localizedDescription)"
+            // offline, no DNS, a network that won't let it through: nothing reached the hub, so the read stays due
+            if CatalogSchedule.neverSent(error) { return }
         }
+        nextFetch = CatalogSchedule.next(after: outcome, now: Date(), haveList: !firmwares.isEmpty)
+        UserDefaults.standard.set(nextFetch, forKey: Self.nextFetchKey)
+    }
+
+    /// Kept with the build that saw it, so an app update starts without it.
+    private func keepError() {
+        UserDefaults.standard.set(error, forKey: Self.errorKey)
+        UserDefaults.standard.set(error == nil ? nil : Self.build, forKey: Self.errorBuildKey)
+        UserDefaults.standard.set(error == Self.unreadable, forKey: Self.unreadableKey)
     }
 
     /// `fresh`: the hub's catalogue of now, which the app's record of its word follows; a cached copy may be older,
@@ -61,7 +135,8 @@ final class CatalogStore {
     @discardableResult
     func apply(_ data: Data, fresh: Bool = true) -> Bool {
         guard let cat = try? JSONDecoder().decode(Catalog.self, from: data) else { return false }
-        firmwares = cat.firmwares.filter { !$0.pkg.isEmpty && !$0.product.isEmpty }
+        // `pkg` is the hub's own copy, which the app no longer downloads: an entry with a SHA-256 is enough
+        firmwares = cat.firmwares.filter { !$0.product.isEmpty && (!$0.pkg.isEmpty || !$0.sha256.isEmpty) }
         stock = cat.stock
         creators = cat.creators ?? [:]
         updated = cat.updated
@@ -157,6 +232,60 @@ final class CatalogStore {
             if hit && !out.contains(where: { $0.repo == f.repo }) { out.append(f) }
         }
         return out.sorted { abs((Int($0.productDigits) ?? 0) - id.version) < abs((Int($1.productDigits) ?? 0) - id.version) }
+    }
+}
+
+/// When the app may read the hub's list again. A day after it did, as the hub asks. When the hub says it is too soon
+/// (HTTP 429): when it says, but not sooner than an hour or later than two days. After a failure: an hour, or five
+/// minutes while the phone has no list at all.
+enum CatalogSchedule {
+    enum Outcome: Equatable {
+        case ok
+        case limited(TimeInterval?)
+        /// the hub answered with an error: with a list, tomorrow; without one, in an hour
+        case unavailable
+        /// no answer, perhaps after reaching the hub (a timeout): with a list, tomorrow; without one, in 5 minutes
+        case failed
+    }
+
+    static let day: TimeInterval = 24 * 3600
+
+    static func next(after outcome: Outcome, now: Date, haveList: Bool) -> Date {
+        switch outcome {
+        case .ok: return now.addingTimeInterval(day)
+        case .limited(let wait): return now.addingTimeInterval(min(max(wait ?? day, 3600), 2 * day))
+        case .unavailable: return now.addingTimeInterval(haveList ? day : 3600)
+        case .failed: return now.addingTimeInterval(haveList ? day : 300)
+        }
+    }
+
+    /// Errors that come before the hub serves anything: no connection, no DNS, or a network in between whose
+    /// certificate isn't the hub's (a Wi-Fi login page). Such a try doesn't count.
+    static func neverSent(_ error: Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        let before: [URLError.Code] = [.notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
+                                       .dataNotAllowed, .internationalRoamingOff, .secureConnectionFailed,
+                                       .serverCertificateUntrusted, .serverCertificateHasBadDate,
+                                       .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot]
+        return before.contains(code)
+    }
+
+    /// A time further off than any wait the app sets means the clock was set back since: due.
+    static func isDue(_ next: Date?, now: Date) -> Bool {
+        guard let next else { return true }
+        return now >= next || next.timeIntervalSince(now) > 2 * day
+    }
+
+    /// The Retry-After header: whole seconds, or an HTTP date.
+    static func retryAfter(_ value: String?, now: Date) -> TimeInterval? {
+        guard let v = value?.trimmingCharacters(in: .whitespaces), !v.isEmpty else { return nil }
+        if let seconds = Int(v) { return seconds >= 0 ? TimeInterval(seconds) : nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        guard let date = f.date(from: v) else { return nil }
+        return max(0, date.timeIntervalSince(now))
     }
 }
 

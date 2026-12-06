@@ -36,6 +36,9 @@ struct RootView: View {
                 .interactiveDismissDisabled(device.isBusy)
         }
         .task { await catalog.refresh() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { device.refreshOfficial() } }   // back after hours
+        .onChange(of: scenePhase) { _, phase in
+            // back after hours or days: M-VAVE's firmware, and the hub's list when it is due
+            if phase == .active { device.refreshOfficial(); Task { await catalog.refresh() } }
+        }
     }
 }

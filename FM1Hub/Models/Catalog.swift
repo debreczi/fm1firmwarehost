@@ -20,6 +20,8 @@ struct Firmware: Codable, Identifiable, Hashable {
     let site: String?
     let source: String?
     let release: String?
+    /// The GitHub id of the release file the hub took the package from, then its date: "707958195 2026-11-04T02:36:31Z".
+    let asset: String?
     let editor: String?
     let play: String?
     let cheat: String?
@@ -45,7 +47,7 @@ struct Firmware: Codable, Identifiable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, author, version, what, kind, ambient, vintage, beta, pkg, product, size, sha256, ident, repo, site, source,
-             release, editor, play, cheat, talk, install, loader, lic, tag, date, added, published, stars, installs, hid, chip
+             release, asset, editor, play, cheat, talk, install, loader, lic, tag, date, added, published, stars, installs, hid, chip
     }
 
     init(from decoder: Decoder) throws {
@@ -69,6 +71,7 @@ struct Firmware: Codable, Identifiable, Hashable {
         site = try? c.decodeIfPresent(String.self, forKey: .site)
         source = try? c.decodeIfPresent(String.self, forKey: .source)
         release = try? c.decodeIfPresent(String.self, forKey: .release)
+        asset = try? c.decodeIfPresent(String.self, forKey: .asset)
         editor = try? c.decodeIfPresent(String.self, forKey: .editor)
         play = try? c.decodeIfPresent(String.self, forKey: .play)
         cheat = try? c.decodeIfPresent(String.self, forKey: .cheat)
@@ -94,7 +97,8 @@ struct Firmware: Codable, Identifiable, Hashable {
         try c.encode(pkg, forKey: .pkg); try c.encode(product, forKey: .product); try c.encode(size, forKey: .size)
         try c.encode(sha256, forKey: .sha256)
         try c.encodeIfPresent(ident, forKey: .ident); try c.encodeIfPresent(repo, forKey: .repo); try c.encodeIfPresent(site, forKey: .site)
-        try c.encodeIfPresent(source, forKey: .source); try c.encodeIfPresent(release, forKey: .release); try c.encodeIfPresent(editor, forKey: .editor)
+        try c.encodeIfPresent(source, forKey: .source); try c.encodeIfPresent(release, forKey: .release); try c.encodeIfPresent(asset, forKey: .asset)
+        try c.encodeIfPresent(editor, forKey: .editor)
         try c.encodeIfPresent(play, forKey: .play); try c.encodeIfPresent(cheat, forKey: .cheat); try c.encodeIfPresent(talk, forKey: .talk)
         try c.encodeIfPresent(install, forKey: .install); try c.encodeIfPresent(loader, forKey: .loader); try c.encodeIfPresent(lic, forKey: .lic)
         try c.encodeIfPresent(tag, forKey: .tag); try c.encodeIfPresent(date, forKey: .date); try c.encodeIfPresent(added, forKey: .added)
@@ -113,8 +117,67 @@ struct Firmware: Codable, Identifiable, Hashable {
     var needsOwnInstaller: Bool { install != nil && !(install ?? "").isEmpty }
     /// Written by M-VAVE's own loader (a firmware built on the official V15).
     var usesStockLoader: Bool { loader == "mvave" }
-    var packageURL: URL { HubAPI.url(pkg) }
     var imageURL: URL { HubAPI.url("img/\(id).png") }
+
+    /// Where the app downloads this package, in the order it tries them: from its maker's GitHub release, never from
+    /// the hub, whose terms for apps ask that (thefirmwarehub.com/kb/#catalog). A full download link first, as GitHub's
+    /// API allows only 60 requests an hour from one network; then the release file by its id; then the release's .fwsc
+    /// of the listed size. The SHA-256 the hub lists is checked whatever the source.
+    var makerDownloads: [MakerDownload] {
+        var out: [MakerDownload] = []
+        if let u = URL(string: pkg), u.scheme == "https", u.host?.lowercased() == "github.com",
+           u.pathComponents.count >= 7, u.pathComponents[3] == "releases", u.pathComponents[4] == "download" {
+            out.append(.direct(u))
+        }
+        let page = Firmware.gitHubRelease(release)
+        if let id = assetID, let r = page?.repo ?? repo, Firmware.isRepoName(r) {
+            out.append(.asset(HubAPI.gitHubAsset(repo: r, id: id)))
+        }
+        if let page, let tag = page.tag { out.append(.release(repo: page.repo, tag: tag)) }
+        return out
+    }
+
+    /// The first place the app tries, or none.
+    var makerDownload: MakerDownload { makerDownloads.first ?? .none }
+
+    /// Can the app download this package from its maker?
+    var hasMakerDownload: Bool { !makerDownloads.isEmpty }
+
+    /// The firmware's GitHub repository.
+    var repoURL: URL? {
+        guard let r = repo, Firmware.isRepoName(r) else { return nil }
+        return URL(string: "https://github.com/\(r)")
+    }
+
+    /// Where its maker offers it: its own installer, its release, its site or its repository.
+    var makerPage: URL? {
+        for s in [install, release, site] {
+            if let s, let u = URL(string: s), u.scheme == "https" { return u }
+        }
+        return repoURL
+    }
+
+    /// The release file's GitHub id, the first word of `asset`.
+    var assetID: String? {
+        guard let first = asset?.split(separator: " ").first, (1...20).contains(first.count), first.allSatisfy(\.isASCII), first.allSatisfy(\.isNumber) else { return nil }
+        return String(first)
+    }
+
+    /// "owner/name", as GitHub allows it.
+    static func isRepoName(_ s: String) -> Bool {
+        s.range(of: "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", options: .regularExpression) != nil && !s.contains("..")
+    }
+
+    /// The repository and tag of a GitHub release page: https://github.com/owner/name/releases/tag/v1.2.
+    static func gitHubRelease(_ page: String?) -> (repo: String, tag: String?)? {
+        guard let page, let u = URL(string: page), u.scheme == "https", u.host?.lowercased() == "github.com" else { return nil }
+        let parts = u.path.split(separator: "/").map(String.init)
+        guard parts.count >= 3, parts[2] == "releases" else { return nil }
+        let repo = parts[0] + "/" + parts[1]
+        guard isRepoName(repo) else { return nil }
+        let tag = parts.count >= 5 && parts[3] == "tag" ? parts[4...].joined(separator: "/") : nil
+        return (repo, tag?.isEmpty == true ? nil : tag)
+    }
     var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file) }
     var licenseText: String { lic ?? "GPL-3.0" }
     /// The number after "FM-1_", as text.
@@ -176,7 +239,8 @@ struct Firmware: Codable, Identifiable, Hashable {
     }
 }
 
-/// M-VAVE's official V15 as the hub serves it (catalog.json "stock").
+/// M-VAVE's official V15 as the hub lists it (catalog.json "stock"). The app downloads it from M-VAVE's own repository
+/// (`HubAPI.stockV15`), and accepts only the exact file.
 struct StockFirmware: Codable, Hashable {
     let pkg: String
     let sha256: String
@@ -186,7 +250,18 @@ struct StockFirmware: Codable, Hashable {
     let notice: String?
     let terms: String?
     let source: String?
-    var packageURL: URL { HubAPI.url(pkg) }
+}
+
+/// Where a catalogue package comes from (`Firmware.makerDownload`).
+enum MakerDownload: Equatable {
+    /// The release file the hub names by its GitHub id.
+    case asset(URL)
+    /// A file on a GitHub release, named in full by the catalogue.
+    case direct(URL)
+    /// A GitHub release the catalogue names by its tag only: the package is its .fwsc of the listed size and SHA-256.
+    case release(repo: String, tag: String)
+    /// No GitHub release the app can read: its maker's page has it.
+    case none
 }
 
 struct Creator: Codable, Hashable {
@@ -216,6 +291,31 @@ enum HubAPI {
     static let officialLatest = URL(string: "https://yms-file-store.oss-cn-hongkong.aliyuncs.com/software/firmware/FM-1.fwsc")!
     static let officialNotes = URL(string: "https://yms-file-store.oss-cn-hongkong.aliyuncs.com/software/releaseNote/firmware/FM-1.txt")!
     static func releases(repo: String, count: Int = 4) -> URL { URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=\(count)")! }
+    /// A release file by its id; asked with Accept: application/octet-stream, GitHub sends the file itself.
+    static func gitHubAsset(repo: String, id: String) -> URL { URL(string: "https://api.github.com/repos/\(repo)/releases/assets/\(id)")! }
+    static func gitHubRelease(repo: String, tag: String) -> URL { URL(string: "https://api.github.com/repos/\(repo)/releases/tags/\(pathSegment(tag))")! }
+    /// M-VAVE's V15 where M-VAVE publish it (m-vave/fm1_open, Apache-2.0), at the commit the hub names as its source.
+    static let stockV15 = URL(string: "https://raw.githubusercontent.com/m-vave/fm1_open/b178ac43c25f010c60a878056fb5331fe693fd62/sdk/firmware/FM-1_015.fwsc")!
+    static let appRepository = URL(string: "https://github.com/debreczi/fm1firmwarehost")!
+
+    /// Who asks: sent with the list, the package and the release requests (not with pictures). The hub's terms ask apps
+    /// to say who they are.
+    static let userAgent: String = {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "FM1Hub-iOS/\(version) (build \(build); +https://github.com/debreczi/fm1firmwarehost)"
+    }()
+
+    /// The credit The Firmware Hub asks for wherever its list is shown, its licence, and what this app changes.
+    static let credit = "Firmware list: The Firmware Hub – thefirmwarehub.com"
+    static let listLicence = URL(string: "https://creativecommons.org/licenses/by/4.0/")!
+    static let listChanges = "Changes: this app's own layout, search, filters and safety labels."
+
+    /// A path segment with everything but letters, digits and -._~ percent-encoded (a tag can hold a slash or a +).
+    static func pathSegment(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? s
+    }
 
     static func url(_ path: String) -> URL {
         if let u = URL(string: path), u.scheme != nil { return u }

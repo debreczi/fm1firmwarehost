@@ -19,4 +19,4 @@ FM-1 does not start any more, hold OCT− while switching it on and install agai
 
 **Where are my backups?** Backups tab, and in the Files app under "On My iPhone › FM-1 Hub › Snapshots".
 
-The knowledge base of The FM-1 Firmware Hub covers firmware-specific questions: https://thefirmwarehub.com/kb/
+The knowledge base of The Firmware Hub covers firmware-specific questions: https://thefirmwarehub.com/kb/

@@ -24,12 +24,12 @@ struct FlashChipsView: View {
             } header: { Text("How the app learns the chip") }
 
             Section {
-                Text("The FM-1 Firmware Hub reads from each package which chips it works on and lists it in its catalogue: every FM-1 with the newer chip too, the first FM-1s only, or a firmware that doesn't check the chip. M-VAVE's own firmware works on both: the V15 the hub keeps, and what the app fetched from M-VAVE's server. A package the catalogue doesn't list counts as the hub said of it when the app last read the catalogue, and is otherwise unknown. If the catalogue stops rating a package, only “the first FM-1s only” is kept. A backup or an interrupted update that says “the first FM-1s only” counts too when nothing else is known: it can only make the check stricter.")
+                Text("The Firmware Hub reads from each package which chips it works on and lists it in its catalogue: every FM-1 with the newer chip too, the first FM-1s only, or a firmware that doesn't check the chip. M-VAVE's own firmware works on both: the V15 M-VAVE publish on GitHub, and what the app fetched from M-VAVE's server. A package the catalogue doesn't list counts as the hub said of it when the app last read the catalogue, and is otherwise unknown. If the catalogue stops rating a package, only “the first FM-1s only” is kept. A backup or an interrupted update that says “the first FM-1s only” counts too when nothing else is known: it can only make the check stricter.")
             } header: { Text("Which firmwares work on it") }
 
             Section {
                 rule("Reports \(FlashChip.hex(FlashChip.first))", "Every firmware installs.")
-                rule("Reports \(FlashChip.hex(FlashChip.newer))", "A firmware for the first FM-1s only is refused, or, with Allow installing on unsafe FM-1s on, asked about as dangerous. An unknown one gets a red warning. The rest install.")
+                rule("Reports \(FlashChip.hex(FlashChip.newer))", "A firmware for the first FM-1s only is never installed, as The Firmware Hub asks of apps too. An unknown one gets a red warning. The rest install.")
                 rule("Reports another ID", "A firmware for the first FM-1s only is treated as above. One made for the newer chip, M-VAVE's own and an unknown one get a red warning. One that doesn't check the chip installs.")
                 rule("Doesn't report it", "A firmware for the first FM-1s only and an unknown one get a red warning. The rest install.")
             } header: { Text("What the app does") } footer: { Text("The same applies to restoring a backup, installing a file or M-VAVE's firmware, and Resume. The check runs again just before anything is written, with what the FM-1 reports then.") }

@@ -1,6 +1,6 @@
 # Privacy policy — FM-1 Hub
 
-_Last updated: 28 October 2026_
+_Last updated: 6 December 2026_
 
 **FM-1 Hub collects no personal data.** There is no account, no sign-in, no analytics, no advertising and no tracking.
 
@@ -12,13 +12,13 @@ copy them to iCloud Drive or elsewhere yourself, that service's own terms apply.
 
 ## Network requests the app makes
 
-To do its job the app downloads public files. These requests carry no identifier from the app; like any web request,
-the servers involved see your IP address.
+To do its job the app downloads public files. These requests carry no identifier of you or your phone; they name the
+app and its version, as The Firmware Hub asks of apps. Like any web request, the servers involved see your IP address.
 
 | Server | What is downloaded |
 | --- | --- |
-| thefirmwarehub.com | the firmware catalogue, firmware packages and pictures |
-| api.github.com, github.com | firmware release files published by their makers |
+| thefirmwarehub.com | the firmware list (at most once a day) and firmware pictures |
+| api.github.com, github.com, githubusercontent.com | firmware packages from their makers' releases, and M-VAVE's V15 from M-VAVE's repository |
 | m-vave.com (yms-file-store.oss-cn-hongkong.aliyuncs.com) | M-VAVE's official FM-1 firmware |
 
 Links you open from the app (project pages, editors) open in Safari and are subject to those sites' policies.

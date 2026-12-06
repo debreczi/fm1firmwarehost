@@ -151,7 +151,7 @@ struct DeviceView: View {
                 Button { snapshotName = device.backupName; askName = true } label: {
                     Label("Back up the FM-1 now", systemImage: "externaldrive.badge.plus")
                 }.buttonStyle(PrimaryButtonStyle(tint: Theme.accent)).disabled(device.isBusy)
-                Text("A backup keeps the firmware package (found on the hub, on this phone or in the maker's releases; if several firmwares can report the same identity, you choose) and, on Felucca and SLOOP firmwares, your music, settings, projects and samples. Restore is one tap on the Backups tab.")
+                Text("A backup keeps the firmware package and, on Felucca and SLOOP firmwares, your music, settings, projects and samples. The package is the version the hub lists, from its maker's release, or one found on this phone or among the maker's other releases. If several firmwares can report the same identity, you choose. Restore is one tap on the Backups tab.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
             }
             .padding(14).card()
@@ -168,7 +168,7 @@ struct DeviceView: View {
                 .buttonStyle(PrimaryButtonStyle(tint: Color(hex: "#9aa4b2"))).disabled(device.isBusy)
                 Button { askOfficial(latest: false) } label: { Label("Back to V15 (recovery image)", systemImage: "arrow.uturn.backward") }
                     .buttonStyle(SecondaryButtonStyle()).disabled(device.isBusy)
-                Text("The latest comes straight from M-VAVE's download server, so a new official version shows up here without an app update. V15 is the known-good image the hub keeps for getting back to stock.")
+                Text("The latest comes straight from M-VAVE's download server, so a new official version shows up here without an app update. V15 is the known-good image M-VAVE publish on GitHub, for getting back to stock.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
             }
             .padding(14).card()

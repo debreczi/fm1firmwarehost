@@ -81,6 +81,15 @@ struct FirmwareCard: View {
                 if firmware.needsOwnInstaller, let u = firmware.install.flatMap(URL.init) {
                     Link(destination: u) { Label("Install with its own installer", systemImage: "arrow.up.right.square") }
                         .buttonStyle(SecondaryButtonStyle())
+                } else if !firmware.hasMakerDownload, !cached {
+                    // the app downloads packages only from their makers' GitHub releases
+                    if let u = firmware.makerPage {
+                        Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }
+                            .buttonStyle(SecondaryButtonStyle())
+                    } else {
+                        Text("No GitHub release to install from").font(.system(size: 13, design: .rounded)).foregroundStyle(Theme.textFaint)
+                            .frame(maxWidth: .infinity)
+                    }
                 } else {
                     Button(action: onInstall) { Label(onDevice ? "Install again" : "Install", systemImage: "bolt.fill") }
                         .buttonStyle(PrimaryButtonStyle(tint: c)).disabled(device.isBusy)
