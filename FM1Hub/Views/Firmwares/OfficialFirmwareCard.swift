@@ -16,7 +16,7 @@ enum OfficialFirmware {
 }
 
 /// M-VAVE's own firmware, first on the Firmwares tab: the current release from m-vave.com and the V15 recovery image
-/// the hub keeps, the same two as on the FM-1 tab. Both run on every FM-1, the newer chip too.
+/// M-VAVE publish on GitHub, the same two as on the FM-1 tab. Both run on every FM-1, the newer chip too.
 struct OfficialFirmwareCard: View {
     @Environment(DeviceController.self) private var device
     /// `true` for the current release, `false` for V15.
@@ -36,7 +36,7 @@ struct OfficialFirmwareCard: View {
                     Text("by M-VAVE").font(.system(size: 13, design: .rounded)).foregroundStyle(Theme.textDim).lineLimit(1)
                 }
                 ChipSupportChip(support: .official)
-                Text("M-VAVE's own firmware. The latest comes straight from M-VAVE's download server, so a new version shows up here without an app update. V15 is the known-good image the hub keeps for getting back to stock.")
+                Text("M-VAVE's own firmware. The latest comes straight from M-VAVE's download server, so a new version shows up here without an app update. V15 is the known-good image M-VAVE publish on GitHub, for getting back to stock.")
                     .font(.system(size: 14)).foregroundStyle(.white.opacity(0.82))
                     .fixedSize(horizontal: false, vertical: true)
             }

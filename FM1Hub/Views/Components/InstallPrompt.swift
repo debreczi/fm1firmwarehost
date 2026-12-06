@@ -12,7 +12,7 @@ struct InstallPrompt: Identifiable {
 }
 
 extension InstallPrompt {
-    /// M-VAVE's own firmware: the current release from m-vave.com (`latest`) or the V15 recovery image from the hub.
+    /// M-VAVE's own firmware: the current release from m-vave.com (`latest`) or the V15 recovery image from M-VAVE's repository.
     /// The same question on the FM-1 tab and the Firmwares tab.
     @MainActor
     static func official(latest: Bool, device: DeviceController) -> InstallPrompt {
@@ -20,7 +20,7 @@ extension InstallPrompt {
         return InstallPrompt(title: latest ? "Install M-VAVE's current firmware\(device.officialLatestVersion.map { " (\($0))" } ?? "")?" : "Back to the official V15?",
                       message: latest
                           ? "The file M-VAVE publishes on m-vave.com, fetched now, or the copy on this phone when it can't be fetched or isn't accepted; its identity is read from the file before anything is written."
-                          : "M-VAVE's own FM-1 V15 as the hub serves it: the recovery image, checked byte for byte (SHA-256) before anything is written.",
+                          : "M-VAVE's own FM-1 V15, from M-VAVE's repository on GitHub: the recovery image, checked byte for byte (SHA-256) before anything is written.",
                       confirm: latest ? "Install the latest official" : "Install V15",
                       verdict: device.chipVerdict(.official)) { consent in device.installOfficial(latest: latest, shown: shown, consent: consent) }
     }
@@ -28,7 +28,7 @@ extension InstallPrompt {
 
 extension View {
     /// Asks before an install: the usual confirmation when the flash chip check has nothing to say, a red warning sheet
-    /// when it warns or the install is dangerous, and a refusal otherwise. `showSafe` opens the firmwares that work on
+    /// when it warns, and a refusal otherwise. `showSafe` opens the firmwares that work on
     /// newer FM-1s too.
     func installPrompt(_ prompt: Binding<InstallPrompt?>, showSafe: @escaping () -> Void) -> some View {
         modifier(InstallPromptModifier(prompt: prompt, showSafe: showSafe))
@@ -46,7 +46,7 @@ private struct InstallPromptModifier: ViewModifier {
     private func kind(_ p: InstallPrompt) -> Kind {
         switch p.verdict {
         case .install: return .plain
-        case .warn, .dangerous: return .sheet
+        case .warn: return .sheet
         case .refused: return .refused
         }
     }
@@ -83,17 +83,11 @@ private struct InstallPromptModifier: ViewModifier {
     }
 }
 
-/// The red warning before an install the flash chip check warns about, or a dangerous one. Cancel (No) is the
-/// prominent button.
+/// The red warning before an install the flash chip check warns about. Cancel is the prominent button.
 struct ChipWarningSheet: View {
     let prompt: InstallPrompt
     let cancel: () -> Void
     let confirm: () -> Void
-
-    private var dangerous: Bool {
-        if case .dangerous = prompt.verdict { return true }
-        return false
-    }
 
     var body: some View {
         ScrollView {
@@ -122,10 +116,10 @@ struct ChipWarningSheet: View {
                 }
 
                 VStack(spacing: 10) {
-                    Button(dangerous ? "No" : "Cancel", action: cancel)
+                    Button("Cancel", action: cancel)
                         .buttonStyle(PrimaryButtonStyle(tint: .white))
                         .keyboardShortcut(.defaultAction)
-                    Button(dangerous ? "Yes, install" : "Install anyway", role: .destructive, action: confirm)
+                    Button("Install anyway", role: .destructive, action: confirm)
                         .buttonStyle(SecondaryButtonStyle(tint: Theme.err))
                 }
             }

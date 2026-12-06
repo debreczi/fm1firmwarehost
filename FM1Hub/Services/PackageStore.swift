@@ -15,27 +15,61 @@ final class PackageStore {
 
     func isCached(_ f: Firmware) -> Bool { FileManager.default.fileExists(atPath: localURL(for: f).path) }
 
-    // MARK: The hub
+    // MARK: The makers
 
-    /// The package of a firmware: from disk when it is there and still matches, else from the hub.
+    /// The package of a catalogue firmware: from disk when it is there and still matches, else from its maker's GitHub
+    /// release (`Firmware.makerDownload`), never from the hub. The SHA-256 the hub lists has to match.
     func package(for f: Firmware, onProgress: ((Double) -> Void)? = nil) async throws -> FWSCPackage {
         let url = localURL(for: f)
         if let data = try? Data(contentsOf: url), let p = try? FWSCPackage(data: data), p.sha256 == f.sha256, p.product == f.product {
             return p
         }
-        let data = try await download(f.packageURL, expectedSize: f.size, exactSize: f.size > 0 ? f.size : nil, onProgress: onProgress)
+        let exact = f.size > 0 ? f.size : nil
+        let data: Data
+        switch f.makerDownload {
+        case .asset(let u):
+            data = try await download(u, expectedSize: f.size, exactSize: exact, accept: "application/octet-stream", onProgress: onProgress)
+        case .direct(let u):
+            data = try await download(u, expectedSize: f.size, exactSize: exact, onProgress: onProgress)
+        case .release(let repo, let tag):
+            data = try await releaseFile(of: f, repo: repo, tag: tag, onProgress: onProgress)
+        case .none:
+            throw FM1Error.package("\(f.name)'s package is not on a GitHub release this app can read. Its maker's page has it.")
+        }
         let p = try FWSCPackage(data: data)
-        guard p.sha256 == f.sha256 else { throw FM1Error.package("The package does not match the catalogue (SHA-256). Refresh the catalogue and try again.") }
+        guard p.sha256 == f.sha256 else { throw FM1Error.package("The package on \(f.name)'s release does not match the hub's list (SHA-256). Nothing was written.") }
         guard p.product == f.product else { throw FM1Error.package("The package identity is \(p.product), the catalogue says \(f.product).") }
         try? data.write(to: url, options: .atomic)
         return p
     }
 
-    /// M-VAVE's V15 as the hub serves it (the recovery image): only the exact file is accepted.
-    func stockPackage(_ stock: StockFirmware?, onProgress: ((Double) -> Void)? = nil) async throws -> FWSCPackage {
+    /// The package of a release the catalogue names by its tag only: that release's .fwsc with the listed size and
+    /// SHA-256 (a release can hold SMK-37 builds too).
+    private func releaseFile(of f: Firmware, repo: String, tag: String, onProgress: ((Double) -> Void)?) async throws -> Data {
+        var req = URLRequest(url: HubAPI.gitHubRelease(repo: repo, tag: tag))
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue(HubAPI.userAgent, forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 20
+        let (body, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200, let release = try? JSONDecoder().decode(Release.self, from: body) else {
+            throw FM1Error.package(Self.httpProblem(code == 200 ? -1 : code, what: "\(f.name)'s release on GitHub could not be read"))
+        }
+        let files = release.assets.filter { $0.name.lowercased().hasSuffix(".fwsc") && $0.size == f.size }
+        for a in files.prefix(4) {
+            if Task.isCancelled { throw FM1Error.cancelled }
+            guard let u = URL(string: a.browser_download_url), u.scheme == "https" else { continue }
+            if let data = try? await download(u, expectedSize: a.size, exactSize: a.size, onProgress: onProgress),
+               FWSCPackage.sha256Hex(data) == f.sha256 { return data }
+        }
+        if Task.isCancelled { throw FM1Error.cancelled }
+        throw FM1Error.package("\(f.name)'s release on GitHub has no package matching the hub's list (size and SHA-256). Nothing was written.")
+    }
+
+    /// M-VAVE's V15 (the recovery image), from M-VAVE's own repository on GitHub: only the exact file is accepted.
+    func stockPackage(onProgress: ((Double) -> Void)? = nil) async throws -> FWSCPackage {
         if let data = try? Data(contentsOf: stockURL), let p = try? FWSCPackage(data: data), p.isStockV15 { return p }
-        let url = stock?.packageURL ?? HubAPI.url("fw/mvave/FM-1_015.fwsc")
-        let data = try await download(url, expectedSize: FWSCPackage.stockV15Size, exactSize: FWSCPackage.stockV15Size, onProgress: onProgress)
+        let data = try await download(HubAPI.stockV15, expectedSize: FWSCPackage.stockV15Size, exactSize: FWSCPackage.stockV15Size, onProgress: onProgress)
         let p = try FWSCPackage(data: data)
         guard p.isStockV15 else { throw FM1Error.package("This is not the unmodified official FM-1 V15 file.") }
         try? data.write(to: stockURL, options: .atomic)
@@ -219,6 +253,7 @@ final class PackageStore {
             onStatus("Checking \(f.name)'s releases on GitHub…")
             var req = URLRequest(url: HubAPI.releases(repo: repo, count: version == nil ? 4 : 30))
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            req.setValue(HubAPI.userAgent, forHTTPHeaderField: "User-Agent")
             req.timeoutInterval = 20
             guard let (data, resp) = try? await URLSession.shared.data(for: req),
                   (resp as? HTTPURLResponse)?.statusCode == 200,
@@ -268,8 +303,9 @@ final class PackageStore {
     /// release) states for this asset: when it is given, the body has to match it to the byte, before anything is
     /// parsed or kept. `expectedSize` is only the progress bar's estimate for when the server announces no length.
     /// `sameHost`: the file must come from the host asked, over HTTPS, wherever a redirect points.
+    /// `accept`: the Accept header; GitHub's API sends a release file itself for application/octet-stream.
     private func download(_ url: URL, expectedSize: Int, exactSize: Int? = nil,
-                          maxBytes: Int = PackageStore.maxPackageBytes, sameHost: Bool = false,
+                          maxBytes: Int = PackageStore.maxPackageBytes, sameHost: Bool = false, accept: String? = nil,
                           onProgress: ((Double) -> Void)?) async throws -> Data {
         if let exact = exactSize, exact <= 0 || exact > maxBytes {
             throw FM1Error.package("This package is listed as \(exact) bytes, which cannot be an FM-1 package. Nothing was downloaded.")
@@ -277,10 +313,11 @@ final class PackageStore {
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.timeoutInterval = 60
-        req.setValue("FM1Hub-iOS", forHTTPHeaderField: "User-Agent")
+        req.setValue(HubAPI.userAgent, forHTTPHeaderField: "User-Agent")
+        if let accept { req.setValue(accept, forHTTPHeaderField: "Accept") }
         let (bytes, resp) = try await URLSession.shared.bytes(for: req)
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw FM1Error.package("The package could not be downloaded (HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)).")
+            throw FM1Error.package(Self.httpProblem((resp as? HTTPURLResponse)?.statusCode ?? 0, what: "The package could not be downloaded"))
         }
         if sameHost, http.url?.host != url.host || http.url?.scheme != "https" {
             throw FM1Error.package("The download was sent on to another server (\(http.url?.host ?? "unknown")): nothing was kept.")
@@ -291,7 +328,7 @@ final class PackageStore {
             throw FM1Error.package("The server offers \(n) bytes for a package; this app accepts at most \(maxBytes). Nothing was downloaded.")
         }
         if let exact = exactSize, let n = announced, n != exact {
-            throw FM1Error.package("The server offers \(n) bytes, the catalogue says \(exact). Refresh the catalogue and try again.")
+            throw FM1Error.package("The server offers \(n) bytes, the catalogue says \(exact). Nothing was downloaded.")
         }
         let total = announced ?? exactSize ?? expectedSize
         var data = Data()
@@ -312,6 +349,18 @@ final class PackageStore {
         }
         onProgress?(1)
         return data
+    }
+
+    /// What a failed request means to the user. GitHub allows 60 requests an hour from one network without an account.
+    /// `code` 0: no HTTP answer; -1: an answer the app could not read.
+    static func httpProblem(_ code: Int, what: String) -> String {
+        switch code {
+        case 403, 429: return "\(what): the server limits requests from this network for now (HTTP \(code)). Try again in an hour."
+        case 404: return "\(what): it is no longer there (HTTP 404)."
+        case 0: return "\(what). Check the connection and try again."
+        case -1: return "\(what): its answer could not be read."
+        default: return "\(what) (HTTP \(code))."
+        }
     }
 
     func cachedFiles() -> [URL] {

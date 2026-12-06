@@ -49,14 +49,19 @@ struct FirmwareDetailView: View {
                     if firmware.needsOwnInstaller, let u = firmware.install.flatMap(URL.init) {
                         Link(destination: u) { Label("Install with its own installer", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         Text("This firmware is installed by its maker's own page: the package alone is not all of it.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                    } else if !firmware.hasMakerDownload, !PackageStore.shared.isCached(firmware), let u = firmware.makerPage {
+                        Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
+                        Text("This app downloads packages only from their makers' GitHub releases, and this firmware has none the app can read. Its maker's page has it.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
                     } else {
                         Button { ask() } label: { Label(onDevice ? "Install again" : "Install on the FM-1", systemImage: "bolt.fill") }
                             .buttonStyle(PrimaryButtonStyle(tint: c)).disabled(device.isBusy)
                     }
-                    Button { save() } label: {
-                        Label(PackageStore.shared.isCached(firmware) ? "Package saved for offline use" : (saving ? "Saving…" : "Save package for offline use"), systemImage: PackageStore.shared.isCached(firmware) ? "checkmark.circle" : "arrow.down.circle")
+                    if firmware.hasMakerDownload || PackageStore.shared.isCached(firmware) {
+                        Button { save() } label: {
+                            Label(PackageStore.shared.isCached(firmware) ? "Package saved for offline use" : (saving ? "Saving…" : "Save package for offline use"), systemImage: PackageStore.shared.isCached(firmware) ? "checkmark.circle" : "arrow.down.circle")
+                        }
+                        .buttonStyle(SecondaryButtonStyle()).disabled(saving || PackageStore.shared.isCached(firmware))
                     }
-                    .buttonStyle(SecondaryButtonStyle()).disabled(saving || PackageStore.shared.isCached(firmware))
                     if !saveMessage.isEmpty { Text(saveMessage).font(.system(size: 12)).foregroundStyle(Theme.textDim) }
                 }
 

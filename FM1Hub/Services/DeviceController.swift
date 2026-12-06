@@ -402,7 +402,7 @@ final class DeviceController {
 
     /// What the flash chip check says now about installing a package with this support.
     func chipVerdict(_ support: ChipSupport) -> ChipVerdict {
-        ChipGuard.verdict(device: flashChip ?? .notReported, package: support, allowUnsafe: settings.allowUnsafeInstalls)
+        ChipGuard.verdict(device: flashChip ?? .notReported, package: support)
     }
 
     /// Can an update this firmware never started be a newer FM-1 stuck on a firmware that doesn't know its chip? Not when
@@ -445,12 +445,12 @@ final class DeviceController {
         }
     }
 
-    /// M-VAVE's own firmware: the current one from their server (`latest`), or the V15 recovery image from the hub.
+    /// M-VAVE's own firmware: the current one from their server (`latest`), or the V15 recovery image from M-VAVE's repository.
     /// `shown`: the identity the question named ("FM-1_016"), so the result can say when M-VAVE's file has changed since.
     func installOfficial(latest: Bool, shown: String? = nil, consent: ChipVerdict = .install) {
         guard !isBusy else { return }
         let title = latest ? "Official firmware" : "Official firmware V15"
-        var j = DeviceJob(kind: .official, title: title, subtitle: latest ? "M-VAVE's current release" : "M-VAVE's recovery image, from the hub", colour: Color(hex: "#9aa4b2"), imageURL: nil)
+        var j = DeviceJob(kind: .official, title: title, subtitle: latest ? "M-VAVE's current release" : "M-VAVE's recovery image", colour: Color(hex: "#9aa4b2"), imageURL: nil)
         var product = latest ? (officialLatest ?? "") : FWSCPackage.stockV15Product
         start(job: j) { [self] in
             let before = identity?.text
@@ -475,7 +475,7 @@ final class DeviceController {
                 }
                 if !fromPhone { noteOfficialAnswer(pkg) }   // the phone's copy says nothing of what M-VAVE publishes
             } else {
-                pkg = try await packages.stockPackage(catalog.stock) { p in Task { @MainActor in self.phase = .downloading(p) } }
+                pkg = try await packages.stockPackage { p in Task { @MainActor in self.phase = .downloading(p) } }
             }
             product = pkg.product
             j.title = "Official firmware \(pkg.officialVersion ?? pkg.product)"
@@ -602,7 +602,7 @@ final class DeviceController {
         if let p = packages.localPackage(product: pending.product, sha256: pending.sha256) { return p }
         if let f = f, f.sha256 == pending.sha256, let p = try? await packages.package(for: f), p.sha256 == pending.sha256 { return p }
         if pending.product == FWSCPackage.stockV15Product, pending.sha256 == FWSCPackage.stockV15SHA256,
-           let p = try? await packages.stockPackage(catalog.stock), p.sha256 == pending.sha256 { return p }
+           let p = try? await packages.stockPackage(), p.sha256 == pending.sha256 { return p }
         throw FM1Error.package("The package that was being written (\(pending.name), \(pending.product)) is not on this phone any more. Install it again from the list: that continues from the loader too.")
     }
 
@@ -857,8 +857,9 @@ final class DeviceController {
         // which firmware this is can't be worked out without the catalogue
         if catalog.firmwares.isEmpty {
             phase = .searching("Loading the hub's catalogue…")
-            await catalog.refresh(force: true)
-            // that returns at once when the launch's own refresh is on its way, which a timeout ends
+            await catalog.refresh()
+            // that returns at once when the launch's own refresh is on its way, which a timeout ends, or when the list
+            // was read less than a day ago (the hub's terms): the backup then goes on without it
             while catalog.loading, !Task.isCancelled { try? await Task.sleep(nanoseconds: 200_000_000) }
         }
         reportedName = music.info?.wholeName
@@ -925,17 +926,17 @@ final class DeviceController {
             }
             append("package for \(dev.identity.text): \(from)")
         } else if catalog.firmwares.isEmpty {
-            s.packageNote = "The hub's catalogue could not be loaded when this backup was made, so the app could not tell which firmware this is. Choose it when the phone is online, or pick its file."
+            s.packageNote = "The app had no copy of the hub's firmware list when this backup was made, so it could not tell which firmware this is. Choose it once the app has the list, or pick its file."
             append("no catalogue: no package for \(dev.identity.text)")
         } else if let f = who?.firmware, who?.exact != true, let v = f.versionSaid(in: reportedName) {
             s.packageNote = "Your FM-1 says it runs \(f.name) \(v). The hub has \(f.version), and the app could not get that version from the maker's releases. Choose the hub's, or pick its file."
             append("\(f.name) \(v) not found")
         } else if ambiguous {
-            s.packageNote = who?.firmware.map { "\($0.name) \($0.version) could not be loaded from the hub. Choose it when the phone is online." }
+            s.packageNote = who?.firmware.map { "\($0.name) \($0.version) could not be downloaded from its maker's release. Choose it when the phone is online." }
                 ?? "Several firmwares can report \(dev.identity.text), and this one did not say which it is. Choose yours and this backup becomes restorable."
             append("\(dev.identity.text) is ambiguous: no package chosen")
         } else {
-            s.packageNote = "No package found for \(dev.identity.text) on the hub, on this phone or among the makers' GitHub releases, or they could not be reached. Install it once through the app, or pick its .fwsc below, and this backup becomes restorable."
+            s.packageNote = "No package found for \(dev.identity.text) in the hub's list, on this phone or among the makers' GitHub releases, or they could not be reached. Install it once through the app, or pick its .fwsc below, and this backup becomes restorable."
             append("no package found for \(dev.identity.text)")
         }
         finished = true
@@ -949,7 +950,7 @@ final class DeviceController {
     /// M-VAVE's server for official versions. The first hit wins. Returns the package and where it came from.
     private func findPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
         if let f = who?.firmware, who?.exact == true, f.product == identity {
-            phase = .searching("The hub has \(f.name) \(f.version).")
+            phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
             if let p = try? await packages.package(for: f) { return (p, "hub") }
         }
         // It named itself with a version the hub does not have: its maker's release of that very version, on this identity.
@@ -967,7 +968,7 @@ final class DeviceController {
         phase = .searching("Looking on this phone…")
         if let p = packages.localPackage(product: identity) { return (p, "phone") }
         if FWSCPackage.isOfficialProduct(identity) {
-            if identity == FWSCPackage.stockV15Product, let p = try? await packages.stockPackage(catalog.stock) { return (p, "hub (V15)") }
+            if identity == FWSCPackage.stockV15Product, let p = try? await packages.stockPackage() { return (p, "M-VAVE (V15)") }
             phase = .searching("Asking M-VAVE's server…")
             if let p = try? await packages.officialLatest() {
                 noteOfficialAnswer(p)
@@ -1021,12 +1022,12 @@ final class DeviceController {
         if s.notes.hasPrefix("No package found for ") { s.notes = "" }   // where older versions left that word
     }
 
-    /// A backup whose identity can't name its firmware, completed with the one the user says it is, from the hub.
+    /// A backup whose identity can't name its firmware, completed with the one the user says it is, from its maker's release.
     func attachFirmware(_ f: Firmware, to snapshot: Snapshot) {
-        guard !isBusy, !f.needsOwnInstaller, catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
+        guard !isBusy, !f.needsOwnInstaller, f.hasMakerDownload, catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
-            phase = .searching("The hub has \(f.name) \(f.version).")
+            phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
             let pkg = try await packages.package(for: f)
             if Task.isCancelled { throw FM1Error.cancelled }
             var s = snapshot

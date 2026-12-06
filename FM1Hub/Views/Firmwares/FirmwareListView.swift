@@ -58,7 +58,7 @@ struct FirmwareListView: View {
                     if showOfficial { OfficialFirmwareCard { latest in prompt = .official(latest: latest, device: device) } }
                     if catalog.firmwares.isEmpty {
                         if catalog.loading { ProgressView("Loading the catalogue…").padding(40) }
-                        else { EmptyState(icon: "wifi.exclamationmark", title: "No catalogue yet", text: catalog.error ?? "Pull to refresh.") }
+                        else { EmptyState(icon: "wifi.exclamationmark", title: "No catalogue yet", text: catalog.error ?? (catalog.isDue ? "Pull to refresh." : "The app tries again in a few minutes.")) }
                     } else if filtered.isEmpty {
                         // when the official card above is all the search finds, that is the answer
                         if !showOfficial || filtersHideMatches {
@@ -83,7 +83,7 @@ struct FirmwareListView: View {
             }
             .hubBackground()
             .scrollContentBackground(.hidden)
-            .refreshable { await device.refreshOfficial(force: true); await catalog.refresh(force: true) }
+            .refreshable { await device.refreshOfficial(force: true); await catalog.refresh() }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search name, maker, what it does")
             .navigationTitle("Firmwares")
             .navigationDestination(for: Firmware.self) { FirmwareDetailView(firmware: $0) }
@@ -161,6 +161,7 @@ struct FirmwareListView: View {
                 Text(settings.sort.label)
             }
             .font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
+            HubCredit().font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
         }
     }
 
@@ -185,11 +186,24 @@ struct FirmwareListView: View {
 
     private var footer: some View {
         VStack(spacing: 6) {
-            Text("Catalogue and packages from The FM-1 Firmware Hub. Each firmware is its maker's: the hub and this app do not review what a firmware does.")
-            Link("thefirmwarehub.com", destination: HubAPI.site)
+            Text("Packages come from their makers' GitHub releases. Each firmware is its maker's: neither The Firmware Hub nor this app reviews what a firmware does.")
         }
         .font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
         .padding(.top, 12)
+    }
+}
+
+/// The credit The Firmware Hub asks for where its list is shown, as a working link, with the licence and what this app
+/// changes (thefirmwarehub.com/kb/#catalog).
+struct HubCredit: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            // borderless: in a List row, each link opens only its own page
+            Link(destination: HubAPI.site) { Text(HubAPI.credit).underline() }.buttonStyle(.borderless)
+            Link("Licence: CC BY 4.0", destination: HubAPI.listLicence).buttonStyle(.borderless)
+            Text(HubAPI.listChanges)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

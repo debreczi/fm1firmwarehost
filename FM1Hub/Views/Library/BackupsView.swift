@@ -257,10 +257,10 @@ struct FirmwareChoiceView: View {
     var body: some View {
         // installed with this app before this backup was made: a later install says nothing about what was on it then
         let last = library.history.first { $0.success && $0.identityAfter == snapshot.identity && $0.date <= snapshot.date }?.firmwareId
-        let choices = firmwares.filter { !$0.needsOwnInstaller }
+        let choices = firmwares.filter { !$0.needsOwnInstaller && $0.hasMakerDownload }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("\(firmwares.count > 1 ? "Several firmwares" : firmwares.first?.name ?? "A firmware") can report \(snapshot.identity). Choose what was on your FM-1 when you made this backup, and the hub's package of it goes into the backup. The hub keeps only each firmware's newest version.")
+                Text("\(firmwares.count > 1 ? "Several firmwares" : firmwares.first?.name ?? "A firmware") can report \(snapshot.identity). Choose what was on your FM-1 when you made this backup, and its package, from its maker's release, goes into the backup. The hub lists only each firmware's newest version.")
                     .font(.system(size: 14)).foregroundStyle(Theme.textDim)
                 if let said = snapshot.reportedName, !Firmware.saidName(said, among: firmwares, identity: snapshot.identity).isEmpty {
                     Text("It called itself “\(said)”.").font(.system(size: 14, weight: .semibold, design: .rounded))
@@ -283,6 +283,13 @@ struct FirmwareChoiceView: View {
                 ForEach(firmwares.filter(\.needsOwnInstaller)) { f in
                     if let u = f.install.flatMap(URL.init) {
                         Link(destination: u) { Label("\(f.name): installed by its maker's own page", systemImage: "arrow.up.right.square") }
+                            .font(.system(size: 13))
+                    }
+                }
+                // the app downloads packages only from their makers' GitHub releases: these are on their makers' pages
+                ForEach(firmwares.filter { !$0.needsOwnInstaller && !$0.hasMakerDownload }) { f in
+                    if let u = f.makerPage {
+                        Link(destination: u) { Label("\(f.name): its package is on its maker's page", systemImage: "arrow.up.right.square") }
                             .font(.system(size: 13))
                     }
                 }

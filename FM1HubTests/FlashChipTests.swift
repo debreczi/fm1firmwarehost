@@ -2,13 +2,13 @@ import XCTest
 @testable import FM1Hub
 
 /// Newer FM-1s have another flash chip, and a firmware made for the first ones bricks them. Every cell of the decision
-/// table is pinned here, with both positions of the Settings switch, so that a change to one cell can't slip through.
+/// table is pinned here, so that a change to one cell can't slip through.
 final class FlashChipTests: XCTestCase {
     private let other: UInt32 = 0x12_3456
     private let all: [ChipSupport] = [.new, .any, .old, .official, .unknown]
 
-    private func v(_ device: DeviceFlash, _ package: ChipSupport, allow: Bool = false) -> ChipVerdict {
-        ChipGuard.verdict(device: device, package: package, allowUnsafe: allow)
+    private func v(_ device: DeviceFlash, _ package: ChipSupport) -> ChipVerdict {
+        ChipGuard.verdict(device: device, package: package)
     }
 
     func testTheKnownChips() {
@@ -20,44 +20,34 @@ final class FlashChipTests: XCTestCase {
     }
 
     func testTheFirstChipTakesEveryFirmware() {
-        for p in all {
-            for allow in [false, true] { XCTAssertEqual(v(.reported(FlashChip.first), p, allow: allow), .install, "\(p)") }
-        }
+        for p in all { XCTAssertEqual(v(.reported(FlashChip.first), p), .install, "\(p)") }
     }
 
     func testTheNewerChip() {
         let newer = DeviceFlash.reported(FlashChip.newer)
-        for allow in [false, true] {
-            XCTAssertEqual(v(newer, .new, allow: allow), .install)
-            XCTAssertEqual(v(newer, .any, allow: allow), .install)
-            XCTAssertEqual(v(newer, .official, allow: allow), .install, "newer FM-1s ship with M-VAVE's firmware")
-            XCTAssertEqual(v(newer, .unknown, allow: allow), .warn(.newerChipUnknownPackage), "a warning, never a refusal")
-        }
-        XCTAssertEqual(v(newer, .old), .refused(FlashChip.newer), "the switch is off: refused")
-        XCTAssertEqual(v(newer, .old, allow: true), .dangerous(FlashChip.newer), "the switch is on: asked as dangerous")
+        XCTAssertEqual(v(newer, .new), .install)
+        XCTAssertEqual(v(newer, .any), .install)
+        XCTAssertEqual(v(newer, .official), .install, "newer FM-1s ship with M-VAVE's firmware")
+        XCTAssertEqual(v(newer, .unknown), .warn(.newerChipUnknownPackage), "a warning, never a refusal")
+        XCTAssertEqual(v(newer, .old), .refused(FlashChip.newer), "never installed: the hub's terms for apps say the same")
     }
 
     func testAThirdChip() {
         let third = DeviceFlash.reported(other)
-        for allow in [false, true] {
-            XCTAssertEqual(v(third, .any, allow: allow), .install, "it does not check the chip")
-            XCTAssertEqual(v(third, .new, allow: allow), .warn(.unknownChip(other)), "it knows only the two chips")
-            XCTAssertEqual(v(third, .official, allow: allow), .warn(.unknownChip(other)))
-            XCTAssertEqual(v(third, .unknown, allow: allow), .warn(.unknownChip(other)))
-        }
+        XCTAssertEqual(v(third, .any), .install, "it does not check the chip")
+        XCTAssertEqual(v(third, .new), .warn(.unknownChip(other)), "it knows only the two chips")
+        XCTAssertEqual(v(third, .official), .warn(.unknownChip(other)))
+        XCTAssertEqual(v(third, .unknown), .warn(.unknownChip(other)))
         XCTAssertEqual(v(third, .old), .refused(other), "a first-FM-1 firmware accepts only the first chip")
-        XCTAssertEqual(v(third, .old, allow: true), .dangerous(other))
     }
 
-    /// Most of the time: M-VAVE's firmware and most others never say. The switch does not matter here.
+    /// Most of the time: M-VAVE's firmware and most others never say.
     func testNotReported() {
-        for allow in [false, true] {
-            XCTAssertEqual(v(.notReported, .new, allow: allow), .install)
-            XCTAssertEqual(v(.notReported, .any, allow: allow), .install, "no note")
-            XCTAssertEqual(v(.notReported, .official, allow: allow), .install)
-            XCTAssertEqual(v(.notReported, .old, allow: allow), .warn(.oldPackage))
-            XCTAssertEqual(v(.notReported, .unknown, allow: allow), .warn(.unknownPackage))
-        }
+        XCTAssertEqual(v(.notReported, .new), .install)
+        XCTAssertEqual(v(.notReported, .any), .install, "no note")
+        XCTAssertEqual(v(.notReported, .official), .install)
+        XCTAssertEqual(v(.notReported, .old), .warn(.oldPackage))
+        XCTAssertEqual(v(.notReported, .unknown), .warn(.unknownPackage))
     }
 
     /// What the user agreed to, against what the device says at the point of no return.
@@ -68,23 +58,20 @@ final class FlashChipTests: XCTestCase {
         XCTAssertFalse(ChipGuard.allows(.warn(.newerChipUnknownPackage), consent: .install), "it reported its chip only now")
         XCTAssertTrue(ChipGuard.allows(.warn(.newerChipUnknownPackage), consent: .warn(.unknownPackage)),
                       "the warning agreed to said an unsafe firmware may brick a newer FM-1")
-        XCTAssertFalse(ChipGuard.allows(.dangerous(newer), consent: .warn(.oldPackage)), "dangerous needs its own Yes")
-        XCTAssertTrue(ChipGuard.allows(.dangerous(newer), consent: .dangerous(newer)))
-        XCTAssertFalse(ChipGuard.allows(.dangerous(newer), consent: .dangerous(other)), "agreed for another chip")
-        for consent: ChipVerdict in [.install, .warn(.oldPackage), .dangerous(newer), .refused(newer)] {
+        for consent: ChipVerdict in [.install, .warn(.oldPackage), .refused(newer)] {
             XCTAssertFalse(ChipGuard.allows(.refused(newer), consent: consent), "a refusal is never agreed away")
         }
     }
 
-    func testTheWordsKeepBrickedAndNameTheSwitch() {
+    func testTheWordsKeepBricked() {
         XCTAssertTrue(ChipGuard.text(.warn(.oldPackage)).contains("M-VAVE logo under the screen"))
         XCTAssertTrue(ChipGuard.text(.warn(.oldPackage)).contains("brick"))
-        XCTAssertTrue(ChipGuard.text(.refused(FlashChip.newer)).contains("Allow installing on unsafe FM-1s"))
         XCTAssertTrue(ChipGuard.text(.refused(FlashChip.newer)).contains("Nothing was installed"))
+        XCTAssertFalse(ChipGuard.text(.refused(FlashChip.newer)).contains("Settings"), "no switch lets it through")
         XCTAssertTrue(ChipGuard.text(.refused(other)).contains("0x123456"))
-        XCTAssertTrue(ChipGuard.stopText(.dangerous(FlashChip.newer)).contains("Nothing was installed"))
+        XCTAssertTrue(ChipGuard.stopText(.refused(FlashChip.newer)).contains("Nothing was installed"))
         for verdict: ChipVerdict in [.warn(.oldPackage), .warn(.unknownPackage), .warn(.newerChipUnknownPackage), .warn(.unknownChip(other)),
-                                     .dangerous(FlashChip.newer), .refused(FlashChip.newer)] {
+                                     .refused(FlashChip.newer)] {
             XCTAssertFalse(ChipGuard.heading(verdict).isEmpty)
             XCTAssertFalse(ChipGuard.text(verdict).contains("!"), "plain words, no exclamation marks")
         }

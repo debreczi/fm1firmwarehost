@@ -168,7 +168,7 @@ struct DeviceView: View {
                 .buttonStyle(PrimaryButtonStyle(tint: Color(hex: "#9aa4b2"))).disabled(device.isBusy)
                 Button { askOfficial(latest: false) } label: { Label("Back to V15 (recovery image)", systemImage: "arrow.uturn.backward") }
                     .buttonStyle(SecondaryButtonStyle()).disabled(device.isBusy)
-                Text("The latest comes straight from M-VAVE's download server, so a new official version shows up here without an app update. V15 is the known-good image the hub keeps for getting back to stock.")
+                Text("The latest comes straight from M-VAVE's download server, so a new official version shows up here without an app update. V15 is the known-good image M-VAVE publish on GitHub, for getting back to stock.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
             }
             .padding(14).card()

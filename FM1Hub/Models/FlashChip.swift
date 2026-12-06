@@ -90,30 +90,27 @@ enum ChipWarning: Equatable, Hashable {
 enum ChipVerdict: Equatable, Hashable {
     case install
     case warn(ChipWarning)
-    /// The FM-1 reported a chip this firmware doesn't support, and unsafe installs are allowed: asked as dangerous.
-    case dangerous(UInt32)
-    /// The same, with unsafe installs not allowed.
+    /// The FM-1 reported a chip this firmware doesn't support: never installed (the hub's terms for apps say the same).
     case refused(UInt32)
 }
 
 /// The decision table. The README and the Flash chips page describe it; the tests pin every cell.
 enum ChipGuard {
-    static func verdict(device: DeviceFlash, package: ChipSupport, allowUnsafe: Bool) -> ChipVerdict {
-        let refuseOrAsk: (UInt32) -> ChipVerdict = { allowUnsafe ? .dangerous($0) : .refused($0) }
+    static func verdict(device: DeviceFlash, package: ChipSupport) -> ChipVerdict {
         switch device {
         case .reported(let id) where id == FlashChip.first:
             return .install
         case .reported(let id) where id == FlashChip.newer:
             switch package {
             case .new, .any, .official: return .install
-            case .old: return refuseOrAsk(id)
+            case .old: return .refused(id)
             case .unknown: return .warn(.newerChipUnknownPackage)
             }
         case .reported(let id):
             // a third chip: a first-FM-1 firmware accepts only the first chip, a newer-chip one only the two known
             switch package {
             case .any: return .install
-            case .old: return refuseOrAsk(id)
+            case .old: return .refused(id)
             case .new, .official, .unknown: return .warn(.unknownChip(id))
             }
         case .notReported:
@@ -126,18 +123,16 @@ enum ChipGuard {
     }
 
     /// Does what the user agreed to cover what the check says now, at the point of no return? A warning agreed to
-    /// covers any warning (each says the firmware may brick a newer FM-1); a dangerous install only the one agreed to
-    /// for that chip; a refusal is never covered.
+    /// covers any warning (each says the firmware may brick a newer FM-1); a refusal is never covered.
     static func allows(_ now: ChipVerdict, consent: ChipVerdict) -> Bool {
         switch now {
         case .install: return true
         case .refused: return false
         case .warn:
             switch consent {
-            case .warn, .dangerous: return true
+            case .warn: return true
             case .install, .refused: return false
             }
-        case .dangerous(let id): return consent == .dangerous(id)
         }
     }
 
@@ -153,7 +148,6 @@ enum ChipGuard {
         case .warn(.unknownPackage): return "Not known to be safe for newer FM-1s"
         case .warn(.newerChipUnknownPackage): return "Your FM-1 is a newer one"
         case .warn(.unknownChip): return "Unknown flash chip"
-        case .dangerous: return "This is dangerous"
         case .refused: return "Not installed"
         }
     }
@@ -170,10 +164,8 @@ enum ChipGuard {
             return "Your FM-1 reports the newer flash chip, and the app can't tell whether this firmware supports it. If it doesn't, it may brick your FM-1."
         case .warn(.unknownChip(let id)):
             return "Your FM-1 reports \(chipPhrase(id)). The app can't tell whether this firmware supports it. If it doesn't, it may brick your FM-1."
-        case .dangerous(let id):
-            return "Your FM-1 has \(chipPhrase(id)), and this firmware is made for the first FM-1s only: it may brick your FM-1. You allowed unsafe installs in Settings, but this is still considered dangerous. Do you want to install it?"
         case .refused(let id):
-            return "Your FM-1 has \(chipPhrase(id)), and this firmware is made for the first FM-1s only: it may brick your FM-1. Nothing was installed. To install it anyway, turn on Settings › Allow installing on unsafe FM-1s."
+            return "Your FM-1 has \(chipPhrase(id)), and this firmware is made for the first FM-1s only: it may brick your FM-1, so the app doesn't install it. Nothing was installed. Firmwares marked “newer FM-1s too” work on it."
         }
     }
 
@@ -182,8 +174,6 @@ enum ChipGuard {
     static func stopText(_ now: ChipVerdict) -> String {
         switch now {
         case .refused: return text(now)
-        case .dangerous(let id):
-            return "Your FM-1 reported \(chipPhrase(id)) just now, and this firmware is made for the first FM-1s only: it may brick your FM-1. Nothing was installed. Start it again to decide."
         case .warn:
             return text(now) + " Nothing was installed. Start it again to decide."
         case .install: return ""
