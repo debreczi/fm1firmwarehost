@@ -98,6 +98,7 @@ final class CatalogStore {
                 }
             }
         } catch {
+            if (error as? URLError)?.code == .cancelled || error is CancellationError { return }   // not a failed read
             self.error = "The firmware list could not be loaded: \(error.localizedDescription)"
         }
         // a failed or refused read holds automatic reads back for 15 minutes
@@ -153,7 +154,7 @@ final class CatalogStore {
             return true
         } catch {
             // a signed list with nothing usable still withdraws what it says to withdraw
-            if (error as? ListFile.Failure) == .empty,
+            if let why = error as? ListFile.Failure, why == .empty || why == .noneUsable,
                let list = try? ListFile.read(file, keys: keys, highestSeq: UserDefaults.standard.integer(forKey: Self.seqKey), allowEmpty: true) {
                 setRevoked(list.revoked ?? [], union: true)   // only adds to what is withdrawn
             }

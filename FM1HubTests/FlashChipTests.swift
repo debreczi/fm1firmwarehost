@@ -91,7 +91,7 @@ final class FlashChipTests: XCTestCase {
     /// What the list said of a package is kept in the app's own storage, by hash: it still counts once the list
     /// moves on, a later word replaces it, and silence takes back only a claim that it is safe.
     func testTheListsWordIsKeptByHash() throws {
-        let id = "kept-\(UUID().uuidString)"
+        let id = "kept-\(UUID().uuidString.lowercased())"
         XCTAssertEqual(PackageStore.shared.seenChip(id), .unknown)
         PackageStore.shared.noteChips(try catalogue([entry(id, chip: "old")]))
         XCTAssertEqual(PackageStore.shared.seenChip(id), .old)
@@ -99,7 +99,7 @@ final class FlashChipTests: XCTestCase {
         XCTAssertEqual(PackageStore.shared.seenChip(id), .new)
         PackageStore.shared.noteChips(try catalogue([entry(id, chip: nil)]))
         XCTAssertEqual(PackageStore.shared.seenChip(id), .unknown, "the list does not say it is safe now")
-        let old = "kept-old-\(UUID().uuidString)"
+        let old = "kept-old-\(UUID().uuidString.lowercased())"
         PackageStore.shared.noteChips(try catalogue([entry(old, chip: "old")]))
         PackageStore.shared.noteChips(try catalogue([entry(old, chip: nil)]))
         XCTAssertEqual(PackageStore.shared.seenChip(old), .old, "silence never makes a package safe")

@@ -29,12 +29,14 @@ struct ChipSupportChip: View {
 /// One firmware as a card: its screen, the facts that matter, the Install key.
 struct FirmwareCard: View {
     @Environment(DeviceController.self) private var device
+    @Environment(CatalogStore.self) private var catalog
     let firmware: Firmware
     let installCount: Int
     let onInstall: () -> Void
 
     var body: some View {
         let c = Look.colour(for: firmware.id)
+        let _ = catalog.revoked   // the withdrawn state below follows the list
         let cached = PackageStore.shared.isCached(firmware)
         let onDevice = device.isRunning(firmware)
         VStack(alignment: .leading, spacing: 0) {

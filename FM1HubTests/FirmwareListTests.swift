@@ -231,15 +231,16 @@ final class FirmwareListTests: XCTestCase {
 
     func testAnEmptyListIsRefused() throws {
         XCTAssertEqual(failure(try signed(json(firmwares: "")), keys: [pub]), .empty)
-        XCTAssertEqual(failure(try signed(json(firmwares: #"{"id":"x","name":"X","product":"","pkg":"p"}"#)), keys: [pub]), .empty, "no usable entry")
+        XCTAssertEqual(failure(try signed(json(firmwares: #"{"id":"x","name":"X","product":"","pkg":"p"}"#)), keys: [pub]), .noneUsable, "entries, but none usable")
     }
 
     func testAnEntryWithoutAWellFormedHashIsSkipped() throws {
         let h = FirmwareListTests.hex
         func e(_ id: String, _ sha: String) -> String { #"{"id":"\#(id)","name":"N","pkg":"p","product":"FM-1_900","sha256":"\#(sha)"}"# }
         let list = try ListFile.read(try signed(json(firmwares: [e("a", ""), e("b", "ab"), e("c", h.uppercased()), e("d", h + "0"), e("ok", h)].joined(separator: ","))), keys: [pub])
-        XCTAssertEqual(list.usable.map(\.id), ["ok"])
-        XCTAssertEqual(failure(try signed(json(firmwares: e("a", "ab"))), keys: [pub]), .empty)
+        XCTAssertEqual(list.usable.map(\.id), ["c", "ok"], "an upper-case hash is read as lower case")
+        XCTAssertEqual(list.usable.last?.sha256, h)
+        XCTAssertEqual(failure(try signed(json(firmwares: e("a", "ab"))), keys: [pub]), .noneUsable)
     }
 
     func testTheTextsSayWhatWentWrong() {
@@ -312,6 +313,32 @@ final class FirmwareListTests: XCTestCase {
         XCTAssertNotNil(PackageStore.shared.withdrawnReason(h2))
     }
 
+    func testAnIdThatIsNotAFileNameIsSkipped() throws {
+        let h = FirmwareListTests.hex
+        func e(_ id: String) -> String { #"{"id":"\#(id)","name":"N","pkg":"p","product":"FM-1_900","sha256":"\#(h)"}"# }
+        let ids = ["../x", "a/b", "a\b", ".hidden", "..", "a..b", "Upper", "", "-x", "ok", "o.k_1-2"]
+        let list = try ListFile.read(try signed(json(firmwares: ids.map(e).joined(separator: ","))), keys: [pub])
+        XCTAssertEqual(list.usable.map(\.id), ["ok", "o.k_1-2"])
+        // the file name builder is safe on its own
+        let f = try firmware("")
+        let odd = try JSONDecoder().decode(Firmware.self, from: Data(#"{"id":"x","name":"N","version":"../v 1"}"#.utf8))
+        XCTAssertFalse(PackageStore.shared.fileName(for: odd).contains("/"))
+        XCTAssertFalse(PackageStore.shared.localURL(for: f).deletingLastPathComponent().path.isEmpty)
+    }
+
+    func testAPackageOnThePhoneThatIsNotSharedIsStillTheUsersCopy() throws {
+        defer { PackageStore.shared.noteWithdrawn([]) }
+        let pkg = try FWSCPackage(data: FWSCPackageTests.makePackage(product: "FM-1_978"))
+        let f = try JSONDecoder().decode(Firmware.self, from: Data(#"{"id":"t--978","name":"T","version":"1","product":"FM-1_978","pkg":"p","share":false,"sha256":"\#(pkg.sha256)"}"#.utf8))
+        let file = PackageStore.shared.localURL(for: f)
+        try Data(pkg.bytes).write(to: file, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertFalse(f.share)
+        XCTAssertEqual(PackageStore.shared.cachedPackage(for: f)?.sha256, pkg.sha256)
+        PackageStore.shared.noteWithdrawn([Revoked(sha256: pkg.sha256, reason: nil)])
+        XCTAssertNil(PackageStore.shared.cachedPackage(for: f), "withdrawn stays refused")
+    }
+
     func testAMalformedEntryIsSkipped() throws {
         let bad = [#"{"id":"n","name":null,"pkg":"p","product":"FM-1_900"}"#, #"{"name":"no id","pkg":"p","product":"FM-1_900"}"#,
                    #"{"id":3,"name":"X","pkg":"p","product":"FM-1_900"}"#, "7", "null"]
@@ -355,7 +382,7 @@ final class FirmwareListTests: XCTestCase {
         let h = FirmwareListTests.hex
         let extra = #","revoked":[{"reason":"chip"},{"sha256":"\#(h)","reason":"chip"},7,null,{"sha256":null},{"sha256":"AB"},{"sha256":"\#(h.uppercased())"}]"#
         let list = try ListFile.read(try signed(json(extra: extra)), keys: [pub])
-        XCTAssertEqual(list.revoked, [Revoked(sha256: h, reason: "chip")], "the valid item stays; a malformed hash is skipped")
+        XCTAssertEqual(list.revoked, [Revoked(sha256: h, reason: "chip"), Revoked(sha256: h, reason: nil)], "valid items stay, an upper-case hash is stored in lower case, a malformed one is skipped")
         XCTAssertEqual(failure(try signed(json(extra: #","revoked":"oops""#)), keys: [pub]), .unreadable, "present but not a list")
         XCTAssertEqual(failure(try signed(json(extra: #","revoked":{"sha256":"AB"}"#)), keys: [pub]), .unreadable)
         XCTAssertEqual(failure(try signed(json(extra: #","revoked":null"#)), keys: [pub]), .unreadable, "present, and not a list")

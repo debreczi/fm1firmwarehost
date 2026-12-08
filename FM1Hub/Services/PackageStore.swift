@@ -12,7 +12,17 @@ final class PackageStore {
 
     func fileName(for f: Firmware) -> String {
         let v = f.version.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
-        return "\(f.id)-\(v)-\(f.sha256.prefix(8)).fwsc"
+        var id = f.id.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)   // stays inside the folder
+        if id.hasPrefix(".") || id.isEmpty { id = "_" + id }
+        return "\(id)-\(v)-\(f.sha256.prefix(8)).fwsc"
+    }
+
+    /// The copy of this firmware's package kept on the phone, if it is there, matches, and is not withdrawn. It does not
+    /// depend on `share`: a package already on the phone is the user's own copy.
+    func cachedPackage(for f: Firmware) -> FWSCPackage? {
+        guard withdrawnReason(f.sha256) == nil, let data = try? Data(contentsOf: localURL(for: f)),
+              let p = try? FWSCPackage(data: data), p.sha256 == f.sha256, p.product == f.product else { return nil }
+        return p
     }
 
     func localURL(for f: Firmware) -> URL { Paths.packages.appendingPathComponent(fileName(for: f)) }

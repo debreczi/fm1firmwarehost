@@ -875,7 +875,7 @@ final class DeviceController {
         // which firmware this is can't be worked out without the list
         if catalog.firmwares.isEmpty {
             phase = .searching("Loading the firmware list…")
-            await catalog.refresh()
+            await catalog.refresh(force: true)   // the user asked for a backup: the back-off does not apply
             // that returns at once when the launch's own refresh is on its way, which a timeout ends, or when the list
             // can't be read: the backup then goes on without it
             while catalog.loading, !Task.isCancelled { try? await Task.sleep(nanoseconds: 200_000_000) }
@@ -1053,12 +1053,14 @@ final class DeviceController {
     /// A backup whose identity can't name its firmware, completed with the one the user says it is, from its maker's release.
     func attachFirmware(_ f: Firmware, to snapshot: Snapshot) {
         guard !isBusy else { return }
-        if let why = blockReason(f) { refuse(f, why, kind: .snapshot); return }
+        // a package already on the phone may go into the user's own backup even when its maker does not share it
+        if let why = f.withdrawnReason { refuse(f, why, kind: .snapshot); return }
+        if !f.share, packages.cachedPackage(for: f) == nil, let why = blockReason(f) { refuse(f, why, kind: .snapshot); return }
         guard !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f), catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
             phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
-            let pkg = try await packages.package(for: f)
+            let pkg = try await packages.cachedPackage(for: f) ?? packages.package(for: f)
             if Task.isCancelled { throw FM1Error.cancelled }
             var s = snapshot
             try storePackage(pkg, in: &s, confirmed: f.isNamed(by: snapshot.reportedName, identity: snapshot.identity))
@@ -1097,6 +1099,7 @@ final class DeviceController {
             let before = identity?.text
             let pkg = try FWSCPackage(data: try Data(contentsOf: url))
             if let sha = s.packageSHA256, sha != pkg.sha256 { throw FM1Error.package("The saved package does not match its checksum.") }
+            if let why = packages.withdrawnReason(pkg.sha256) { throw FM1Error.package(why + " Nothing was written.") }   // before any backup is made
             if catalog.ownInstaller(of: s) != nil { throw FM1Error.package("\(s.firmwareName) is installed by its maker's own page: the package alone is not all of it.") }
             try await autoSnapshotIfWanted()
             let after = try await flash(pkg, product: pkg.product, stockLoader: usesStockLoader(pkg),

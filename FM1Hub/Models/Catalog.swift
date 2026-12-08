@@ -58,6 +58,7 @@ struct Firmware: Codable, Identifiable, Hashable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
+        guard Firmware.isSafeID(id) else { throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "not a usable id") }
         name = try c.decode(String.self, forKey: .name)
         author = try c.decodeIfPresent(String.self, forKey: .author) ?? ""
         version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
@@ -70,7 +71,7 @@ struct Firmware: Codable, Identifiable, Hashable {
         pkg = try c.decodeIfPresent(String.self, forKey: .pkg) ?? ""
         product = try c.decodeIfPresent(String.self, forKey: .product) ?? ""
         size = (try? c.decode(Int.self, forKey: .size)) ?? 0
-        sha256 = try c.decodeIfPresent(String.self, forKey: .sha256) ?? ""
+        sha256 = (try c.decodeIfPresent(String.self, forKey: .sha256) ?? "").lowercased()
         ident = try? c.decodeIfPresent(String.self, forKey: .ident)
         repo = try? c.decodeIfPresent(String.self, forKey: .repo)
         site = try? c.decodeIfPresent(String.self, forKey: .site)
@@ -185,6 +186,11 @@ struct Firmware: Codable, Identifiable, Hashable {
     var assetID: String? {
         guard let first = asset?.split(separator: " ").first, (1...20).contains(first.count), first.allSatisfy(\.isASCII), first.allSatisfy(\.isNumber) else { return nil }
         return String(first)
+    }
+
+    /// An entry id that can be a file name part: lowercase letters, digits, ".", "_" and "-", starting with a letter or digit.
+    static func isSafeID(_ s: String) -> Bool {
+        s.range(of: "^[a-z0-9][a-z0-9._-]*$", options: .regularExpression) != nil && !s.contains("..")
     }
 
     /// "owner/name", as GitHub allows it.
@@ -304,10 +310,10 @@ struct Revoked: Codable, Hashable {
         self.reason = reason
     }
 
-    /// Only a well-formed `sha256` (64 lowercase hex digits) is required; `reason` is read if it is a string.
+    /// Only a well-formed `sha256` (64 hex digits, stored lowercase) is required; `reason` is read if it is a string.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let sha = try c.decode(String.self, forKey: .sha256)
+        let sha = try c.decode(String.self, forKey: .sha256).lowercased()   // a revocation matches whatever the case
         guard Catalog.isSHA256(sha) else {
             throw DecodingError.dataCorruptedError(forKey: .sha256, in: c, debugDescription: "not a SHA-256")
         }
@@ -373,7 +379,7 @@ struct Catalog: Decodable {
     private func select(strict: Bool) -> [Firmware] {
         var seen = Set<String>()
         return firmwares.filter { f in
-            guard !f.id.isEmpty, !f.name.isEmpty, !f.product.isEmpty, !f.pkg.isEmpty || !f.sha256.isEmpty else { return false }
+            guard Firmware.isSafeID(f.id), !f.name.isEmpty, !f.product.isEmpty, !f.pkg.isEmpty || !f.sha256.isEmpty else { return false }
             if strict && !Catalog.isSHA256(f.sha256) { return false }
             return seen.insert(f.id).inserted
         }
@@ -401,8 +407,10 @@ enum ListFile {
         case unsupportedFormat
         /// a `seq` below the highest accepted
         case older
-        /// signed, but no usable entry in it
+        /// signed, with no entry at all
         case empty
+        /// signed, with entries but none the app can use
+        case noneUsable
 
         var text: String {
             switch self {
@@ -410,7 +418,8 @@ enum ListFile {
             case .unreadable: return "The firmware list could not be read. The app keeps the last good one."
             case .unsupportedFormat: return "The firmware list is in a form this version can't read. The app keeps the last good one."
             case .older: return "The firmware list offered is older than the one in use. The app keeps the one in use."
-            case .empty: return "The firmware list offered is empty. The app keeps the last good one."
+            case .empty: return "The firmware list offered has no firmwares. The app keeps the last good one."
+            case .noneUsable: return "The firmware list offered has no usable firmware. The app keeps the last good one."
             }
         }
     }
@@ -438,7 +447,7 @@ enum ListFile {
         guard let list = try? JSONDecoder().decode(Catalog.self, from: json) else { throw Failure.unreadable }
         guard let seq = list.seq else { throw Failure.unreadable }
         guard seq >= highestSeq else { throw Failure.older }
-        guard allowEmpty || !list.usable.isEmpty else { throw Failure.empty }
+        guard allowEmpty || !list.usable.isEmpty else { throw list.firmwares.isEmpty ? Failure.empty : Failure.noneUsable }
         return list
     }
 }

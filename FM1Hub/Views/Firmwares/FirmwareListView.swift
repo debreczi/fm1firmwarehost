@@ -43,7 +43,10 @@ struct FirmwareListView: View {
         case .newest: list.sort { ($0.published ?? $0.date ?? "") > ($1.published ?? $1.date ?? "") }
         case .added: list.sort { ($0.added ?? "") > ($1.added ?? "") }
         case .name: list.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .stars: list.sort { ($0.stars ?? -1, $0.installs ?? 0) > ($1.stars ?? -1, $1.installs ?? 0) }
+        case .stars: list.sort {
+            if ($0.stars ?? -1) != ($1.stars ?? -1) { return ($0.stars ?? -1) > ($1.stars ?? -1) }
+            return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
         }
         return list
     }

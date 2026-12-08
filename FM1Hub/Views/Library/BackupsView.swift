@@ -257,7 +257,7 @@ struct FirmwareChoiceView: View {
     var body: some View {
         // installed with this app before this backup was made: a later install says nothing about what was on it then
         let last = library.history.first { $0.success && $0.identityAfter == snapshot.identity && $0.date <= snapshot.date }?.firmwareId
-        let choices = firmwares.filter { !$0.needsOwnInstaller && $0.share && $0.withdrawnReason == nil && ($0.hasMakerDownload || PackageStore.shared.isCached($0)) }
+        let choices = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && ($0.share ? ($0.hasMakerDownload || PackageStore.shared.isCached($0)) : PackageStore.shared.isCached($0)) }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("\(firmwares.count > 1 ? "Several firmwares" : firmwares.first?.name ?? "A firmware") can report \(snapshot.identity). Choose what was on your FM-1 when you made this backup, and its package, from its maker's release, goes into the backup. The list has only each firmware's newest version.")
@@ -281,7 +281,7 @@ struct FirmwareChoiceView: View {
                 }
                 // firmwares left out above: not shared by their makers, or withdrawn by the list
                 let withdrawn = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason != nil }
-                let notShared = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && !$0.share }
+                let notShared = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && !$0.share && !PackageStore.shared.isCached($0) }
                 if !notShared.isEmpty {
                     Text("Not shared by their makers: \(notShared.map(\.name).joined(separator: ", ")). Pick the file from Files instead.")
                         .font(.system(size: 13)).foregroundStyle(Theme.textDim)

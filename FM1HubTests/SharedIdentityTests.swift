@@ -367,7 +367,7 @@ final class SharedIdentityTests: XCTestCase {
     /// The catalogue decides a package's chips only when it says something: a listed package it has gone silent on
     /// keeps what the list said of it before, so "the first FM-1s only" is never lost that way.
     func testASilentListKeepsTheListsEarlierWord() {
-        let sha = "silent-\(UUID().uuidString)"
+        let sha = "silent-\(UUID().uuidString.lowercased())"
         let said = CatalogStore()
         XCTAssertTrue(said.apply(Data(#"{"firmwares":[{"id":"x","name":"X","pkg":"fw/x.fwsc","product":"FM-1_950","sha256":"\#(sha)","chip":"old"}]}"#.utf8)))
         let silent = CatalogStore()
@@ -381,13 +381,13 @@ final class SharedIdentityTests: XCTestCase {
     /// A list read from the phone's cache can be older than the list's last word: it never writes the app's record
     /// of that word, and its "safe" never overrules a later "the first FM-1s only".
     func testAnOlderCachedListCanNotUndoTheListsLaterOld() {
-        let sha = "stale-\(UUID().uuidString)"
+        let sha = "stale-\(UUID().uuidString.lowercased())"
         let now = CatalogStore()
         XCTAssertTrue(now.apply(Data(#"{"firmwares":[{"id":"x","name":"X","pkg":"fw/x.fwsc","product":"FM-1_950","sha256":"\#(sha)","chip":"old"}]}"#.utf8)))
         let cached = CatalogStore()
         XCTAssertTrue(cached.apply(Data(#"{"firmwares":[{"id":"x","name":"X","pkg":"fw/x.fwsc","product":"FM-1_950","sha256":"\#(sha)","chip":"new"}]}"#.utf8), fresh: false))
         XCTAssertEqual(PackageStore.shared.seenChip(sha), .old, "a cached catalogue's \"safe\" is never written back")
-        let dropped = "dropped-\(UUID().uuidString)"
+        let dropped = "dropped-\(UUID().uuidString.lowercased())"
         let olderCache = CatalogStore()
         XCTAssertTrue(olderCache.apply(Data(#"{"firmwares":[{"id":"y","name":"Y","pkg":"fw/y.fwsc","product":"FM-1_951","sha256":"\#(dropped)","chip":"old"}]}"#.utf8), fresh: false))
         XCTAssertEqual(PackageStore.shared.seenChip(dropped), .old, "a cached catalogue may still add the first FM-1s only")

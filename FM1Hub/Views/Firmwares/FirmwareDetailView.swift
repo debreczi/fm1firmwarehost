@@ -13,6 +13,7 @@ struct FirmwareDetailView: View {
 
     var body: some View {
         let c = Look.colour(for: firmware.id)
+        let _ = catalog.revoked   // the withdrawn state below follows the list
         let onDevice = device.isRunning(firmware)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
