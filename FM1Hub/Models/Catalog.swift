@@ -92,7 +92,12 @@ struct Firmware: Codable, Identifiable, Hashable {
         installs = try? c.decodeIfPresent(Int.self, forKey: .installs)
         hid = try? c.decodeIfPresent(HID.self, forKey: .hid)
         chip = try? c.decodeIfPresent(String.self, forKey: .chip)
-        share = (try? c.decode(Bool.self, forKey: .share)) ?? true
+        // absent or null: shared. A value that is not a Bool: not shared (a restriction fails closed)
+        if c.contains(.share), (try? c.decodeNil(forKey: .share)) != true {
+            share = (try? c.decode(Bool.self, forKey: .share)) ?? false
+        } else {
+            share = true
+        }
         img = try? c.decodeIfPresent(String.self, forKey: .img)
     }
 
@@ -313,6 +318,12 @@ struct Catalog: Decodable {
         init(from decoder: Decoder) throws { value = try? Firmware(from: decoder) }
     }
 
+    /// One revoked item that may fail to decode without failing the others.
+    private struct LossyRevoked: Decodable {
+        let value: Revoked?
+        init(from decoder: Decoder) throws { value = try? Revoked(from: decoder) }
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         format = try? c.decodeIfPresent(Int.self, forKey: .format)
@@ -323,12 +334,23 @@ struct Catalog: Decodable {
         updated = try? c.decodeIfPresent(String.self, forKey: .updated)
         firmwares = try c.decode([Lossy].self, forKey: .firmwares).compactMap(\.value)
         stock = try? c.decodeIfPresent(StockFirmware.self, forKey: .stock)
-        revoked = try? c.decodeIfPresent([Revoked].self, forKey: .revoked)
+        // valid items are kept; a `revoked` that is present but not a list refuses the whole list
+        if c.contains(.revoked), (try? c.decodeNil(forKey: .revoked)) != true {
+            guard let items = try? c.decode([LossyRevoked].self, forKey: .revoked) else {
+                throw DecodingError.dataCorruptedError(forKey: .revoked, in: c, debugDescription: "revoked is not a list")
+            }
+            revoked = items.compactMap(\.value)
+        } else {
+            revoked = nil
+        }
     }
 
-    /// The entries the app can use: an id, an identity, and a package link or a SHA-256.
+    /// The entries the app can use: an id, an identity, and a package link or a SHA-256. The first of equal ids stays.
     var listed: [Firmware] {
-        firmwares.filter { !$0.id.isEmpty && !$0.name.isEmpty && !$0.product.isEmpty && (!$0.pkg.isEmpty || !$0.sha256.isEmpty) }
+        var seen = Set<String>()
+        return firmwares.filter {
+            !$0.id.isEmpty && !$0.name.isEmpty && !$0.product.isEmpty && (!$0.pkg.isEmpty || !$0.sha256.isEmpty) && seen.insert($0.id).inserted
+        }
     }
 }
 
@@ -392,6 +414,15 @@ enum ListFile {
 /// When the app reads the list: on launch and coming back to the front when its copy is older than 6 hours, and on pull to refresh.
 enum ListRefresh {
     static let maxAge: TimeInterval = 6 * 3600
+    /// After a failed or refused read, automatic reads wait this long; pull to refresh does not.
+    static let backoff: TimeInterval = 15 * 60
+
+    /// May the app read now? `force`: the user asked. A recent failed read holds automatic reads back, with or without a list.
+    static func mayRead(force: Bool, haveList: Bool, fetchedAt: Date?, failedAt: Date?, now: Date) -> Bool {
+        if force { return true }
+        if let failedAt, now.timeIntervalSince(failedAt) >= 0, now.timeIntervalSince(failedAt) < backoff { return false }
+        return !haveList || isStale(fetchedAt, now: now)
+    }
 
     /// No copy, one older than `maxAge`, or a read time in the future (the clock was set back).
     static func isStale(_ fetchedAt: Date?, now: Date) -> Bool {

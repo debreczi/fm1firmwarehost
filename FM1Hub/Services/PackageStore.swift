@@ -241,6 +241,7 @@ final class PackageStore {
     /// interrupted update has no package to resume from.
     @discardableResult
     func keep(_ p: FWSCPackage) throws -> URL {
+        if let why = withdrawnReason(p.sha256) { throw FM1Error.package(why + " It was not stored.") }
         let url = Paths.packages.appendingPathComponent("\(p.product)-\(p.sha256.prefix(8)).fwsc")
         // A file already under that name may be a truncated earlier write: only its own bytes may vouch for it,
         // because this is the file a resume looks up by hash later. Anything else is replaced.
@@ -261,12 +262,12 @@ final class PackageStore {
             for d in snaps { urls.append(d.appendingPathComponent("package.fwsc")) }
         }
         for u in urls {
-            guard let h = FileHandle(forReadingAtPath: u.path) else { continue }
+            guard let h = FileHandle(forReadingAtPath: u.path) else { continue }   // a withdrawn one is skipped below
             let head = (try? h.read(upToCount: FWSCPackage.blocks * FWSCPackage.blockSize)) ?? nil
             try? h.close()
             guard let head = head, head.count == FWSCPackage.blocks * FWSCPackage.blockSize, FWSCPackage.productOf([UInt8](head)) == product else { continue }
             if let data = try? Data(contentsOf: u), let p = try? FWSCPackage(data: data), p.product == product,
-               sha256 == nil || p.sha256 == sha256 { return p }
+               sha256 == nil || p.sha256 == sha256, withdrawnReason(p.sha256) == nil { return p }
         }
         return nil
     }

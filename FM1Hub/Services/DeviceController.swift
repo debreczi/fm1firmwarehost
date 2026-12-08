@@ -422,10 +422,23 @@ final class DeviceController {
 
     // MARK: Install
 
+    /// Why this firmware's package may not be installed or saved by the app: its maker does not share it, or the list withdrew it.
+    private func blockReason(_ f: Firmware) -> String? {
+        if !f.share { return "\(f.name)'s maker does not allow sharing it. Its release page has it." }
+        return f.withdrawnReason
+    }
+
+    /// Shows the reason on the progress sheet.
+    private func refuse(_ f: Firmware, _ why: String) {
+        let j = DeviceJob(kind: .install, title: f.name, subtitle: "\(f.version) · by \(f.author)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
+        start(job: j, work: { () async throws -> DeviceJob in throw FM1Error.package(why) }, onFailure: { _ in })
+    }
+
     /// `consent`: what the user agreed to when the flash chip check asked (`chipVerdict`). It is checked again against
     /// the device itself before anything is written.
     func install(_ f: Firmware, consent: ChipVerdict = .install) {
-        guard !isBusy, f.share, f.withdrawnReason == nil else { return }
+        guard !isBusy else { return }
+        if let why = blockReason(f) { refuse(f, why); return }
         var j = DeviceJob(kind: .install, title: f.name, subtitle: "\(f.version) · by \(f.author)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
             let before = identity?.text
@@ -522,6 +535,8 @@ final class DeviceController {
             if let e = expectedSHA256, e != pkg.sha256 {
                 throw FM1Error.package("The file changed after you were asked about it: nothing was written. Pick it again.")
             }
+            // a file the user picked is their own copy, also when the list does not share it; a withdrawn one is refused
+            if let why = packages.withdrawnReason(pkg.sha256) { throw FM1Error.package(why + " Nothing was written.") }
             try? packages.keep(pkg)
             let who = catalog.whoIs(pkg.product)
             let known = catalog.firmwares.first { $0.sha256 == pkg.sha256 }
@@ -915,7 +930,7 @@ final class DeviceController {
         let found = await findPackage(for: dev.identity.text, who: who, ambiguous: ambiguous)
         if Task.isCancelled { throw FM1Error.cancelled }   // not "no package found", which is what a cancelled search looks like
         if let (pkg, from) = found {
-            try storePackage(pkg, in: &s, confirmed: named && from == "hub")
+            try storePackage(pkg, in: &s, confirmed: named && from == "list")
             if let f = who?.firmware, f.needsOwnInstaller { s.ownInstaller = f.install }
             // its maker's release of the version it named: the right file, unless a fork kept the name, version and number
             if from == DeviceController.namedRelease, let f = who?.firmware {
@@ -953,9 +968,18 @@ final class DeviceController {
     /// Where a package with this identity can be: the list, this phone, the maker's GitHub releases,
     /// M-VAVE's server for official versions. The first hit wins. Returns the package and where it came from.
     private func findPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
+        guard let found = await lookUpPackage(for: identity, who: who, ambiguous: ambiguous) else { return nil }
+        if let why = packages.withdrawnReason(found.0.sha256) {
+            append(why)   // a withdrawn package is never copied into a backup
+            return nil
+        }
+        return found
+    }
+
+    private func lookUpPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
         if let f = who?.firmware, who?.exact == true, f.product == identity {
             phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
-            if let p = try? await packages.package(for: f) { return (p, "hub") }
+            if let p = try? await packages.package(for: f) { return (p, "list") }
         }
         // It named itself with a version the list does not have: its maker's release of that very version, on this identity.
         if let f = who?.firmware, who?.exact != true, let v = f.versionSaid(in: reportedName) {
@@ -964,7 +988,7 @@ final class DeviceController {
                 return (p, DeviceController.namedRelease)
             }
             // alone on this number: the listed version rather than none, and the backup says it may not be that version
-            if !ambiguous, f.product == identity, let p = try? await packages.package(for: f) { return (p, "hub") }
+            if !ambiguous, f.product == identity, let p = try? await packages.package(for: f) { return (p, "list") }
             return nil   // it said which version it is: no other build with this identity may be taken for it
         }
         // Any other package with this identity may be another firmware. Never guess.
@@ -992,6 +1016,7 @@ final class DeviceController {
     /// `confirmed`: the identity is ambiguous, and the device itself named this firmware. Without that, such an identity
     /// says nothing about which firmware the package is, or whether it is the one that was on the device.
     private func storePackage(_ pkg: FWSCPackage, in s: inout Snapshot, confirmed: Bool = false) throws {
+        if let why = packages.withdrawnReason(pkg.sha256) { throw FM1Error.package(why + " It was not saved.") }
         let folder = library.folder(for: s)
         Paths.ensure(folder)
         try Data(pkg.bytes).write(to: folder.appendingPathComponent("package.fwsc"), options: .atomic)
@@ -1028,7 +1053,9 @@ final class DeviceController {
 
     /// A backup whose identity can't name its firmware, completed with the one the user says it is, from its maker's release.
     func attachFirmware(_ f: Firmware, to snapshot: Snapshot) {
-        guard !isBusy, f.share, f.withdrawnReason == nil, !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f), catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
+        guard !isBusy else { return }
+        if let why = blockReason(f) { refuse(f, why); return }
+        guard !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f), catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
             phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
@@ -1051,6 +1078,7 @@ final class DeviceController {
             let pkg = try FWSCPackage(data: try Data(contentsOf: url))
             // a backup recovered from a SLOOP archive alone knows no identity to hold the file to
             guard pkg.product == s.identity || !s.identity.hasPrefix("FM-1_") else { return "That file is \(pkg.product); this backup needs \(s.identity)." }
+            if let why = packages.withdrawnReason(pkg.sha256) { return why + " It was not saved." }
             try? packages.keep(pkg)
             s.version = nil   // of the package it had, or the list's: this file says for itself, or nothing does
             try storePackage(pkg, in: &s)

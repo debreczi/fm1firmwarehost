@@ -27,6 +27,8 @@ final class CatalogStore {
     static let etagKey = "catalogETag"
     /// The highest `seq` accepted so far: a list with a lower one is refused.
     static let seqKey = "catalogSeq"
+    /// When the last read failed or was refused.
+    static let failedAtKey = "catalogFailedAt"
 
     init() {
         fetchedAt = UserDefaults.standard.object(forKey: Self.fetchedAtKey) as? Date
@@ -65,23 +67,18 @@ final class CatalogStore {
     /// verification is never used: the last good list stays.
     func refresh(force: Bool = false) async {
         if loading || Self.underUnitTests { return }
-        if !force && !firmwares.isEmpty && !ListRefresh.isStale(fetchedAt, now: Date()) { return }
+        let failedAt = UserDefaults.standard.object(forKey: Self.failedAtKey) as? Date
+        guard ListRefresh.mayRead(force: force, haveList: !firmwares.isEmpty, fetchedAt: fetchedAt, failedAt: failedAt, now: Date()) else { return }
         loading = true
         error = nil
         defer { loading = false }
+        var succeeded = false
         do {
-            var req = URLRequest(url: ListAPI.list)
-            req.cachePolicy = .reloadIgnoringLocalCacheData
-            req.timeoutInterval = 20
-            req.setValue(ListAPI.userAgent, forHTTPHeaderField: "User-Agent")
-            if !firmwares.isEmpty, let tag = UserDefaults.standard.string(forKey: Self.etagKey) {
-                req.setValue(tag, forHTTPHeaderField: "If-None-Match")
-            }
-            let request = req
-            let (data, resp) = try await Task { try await URLSession.shared.data(for: request) }.value
-            guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-            if http.statusCode == 304 && !firmwares.isEmpty {
+            var (data, http) = try await fetch(useETag: true)
+            if http.statusCode == 304 && firmwares.isEmpty { (data, http) = try await fetch(useETag: false) }   // nothing to keep current
+            if http.statusCode == 304 {
                 markFetched()
+                succeeded = true
             } else if !(200..<300).contains(http.statusCode) {
                 error = "The firmware list could not be loaded (HTTP \(http.statusCode))."
             } else if accept(data) {
@@ -89,11 +86,31 @@ final class CatalogStore {
                     rememberSeq()   // only once the file is safely on the phone: a failed write must not refuse the copy there
                     UserDefaults.standard.set(http.value(forHTTPHeaderField: "ETag"), forKey: Self.etagKey)
                     markFetched()
+                    succeeded = true
+                } else {
+                    error = "The firmware list could not be saved on this phone. It is used until the app is closed."
                 }
             }
         } catch {
             self.error = "The firmware list could not be loaded: \(error.localizedDescription)"
         }
+        // a failed or refused read holds automatic reads back for 15 minutes
+        if succeeded { UserDefaults.standard.removeObject(forKey: Self.failedAtKey) }
+        else { UserDefaults.standard.set(Date(), forKey: Self.failedAtKey) }
+    }
+
+    private func fetch(useETag: Bool) async throws -> (Data, HTTPURLResponse) {
+        var req = URLRequest(url: ListAPI.list)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.timeoutInterval = 20
+        req.setValue(ListAPI.userAgent, forHTTPHeaderField: "User-Agent")
+        if useETag, !firmwares.isEmpty, let tag = UserDefaults.standard.string(forKey: Self.etagKey) {
+            req.setValue(tag, forHTTPHeaderField: "If-None-Match")
+        }
+        let request = req
+        let (data, resp) = try await Task { try await URLSession.shared.data(for: request) }.value
+        guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http)
     }
 
     private func markFetched() {

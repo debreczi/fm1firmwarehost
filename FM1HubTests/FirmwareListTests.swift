@@ -261,6 +261,60 @@ final class FirmwareListTests: XCTestCase {
         XCTAssertEqual(try firmware("").licenseText, "No licence stated")
     }
 
+    func testAShareFlagThatIsNotABoolMeansNotShared() throws {
+        XCTAssertFalse(try firmware(#","share":"false""#).share)
+        XCTAssertFalse(try firmware(#","share":0"#).share)
+        XCTAssertFalse(try firmware(#","share":"yes""#).share)
+        XCTAssertTrue(try firmware(#","share":true"#).share)
+        XCTAssertTrue(try firmware(#","share":null"#).share, "null is the same as absent")
+        XCTAssertEqual(try firmware(#","share":"no","repo":"a/b""#, pkg: "https://github.com/a/b/releases/download/v1/x.fwsc").makerDownloads, [])
+    }
+
+    func testRevokedItemsAreDecodedOneByOne() throws {
+        let extra = #","revoked":[{"reason":"chip"},{"sha256":"AB","reason":"chip"},7,null,{"sha256":null}]"#
+        let list = try ListFile.read(try signed(json(extra: extra)), keys: [pub])
+        XCTAssertEqual(list.revoked, [Revoked(sha256: "AB", reason: "chip")], "the valid item stays")
+        XCTAssertEqual(failure(try signed(json(extra: #","revoked":"oops""#)), keys: [pub]), .unreadable, "present but not a list")
+        XCTAssertEqual(failure(try signed(json(extra: #","revoked":{"sha256":"AB"}"#)), keys: [pub]), .unreadable)
+        XCTAssertNil(failure(try signed(json(extra: #","revoked":null"#)), keys: [pub]), "null is the same as absent")
+    }
+
+    func testEqualIdsKeepTheFirst() throws {
+        let one = #"{"id":"a--b","name":"First","pkg":"p","product":"FM-1_900","sha256":"1"}"#
+        let two = #"{"id":"a--b","name":"Second","pkg":"p","product":"FM-1_900","sha256":"2"}"#
+        let list = try ListFile.read(try signed(json(firmwares: one + "," + two)), keys: [pub])
+        XCTAssertEqual(list.listed.map(\.name), ["First"])
+    }
+
+    func testAutomaticReadsBackOffAfterAFailedRead() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let old = now.addingTimeInterval(-86_400)
+        func may(force: Bool = false, list: Bool = true, fetched: Date? = nil, failed: Date? = nil) -> Bool {
+            ListRefresh.mayRead(force: force, haveList: list, fetchedAt: fetched, failedAt: failed, now: now)
+        }
+        XCTAssertTrue(may(fetched: old), "stale copy")
+        XCTAssertFalse(may(fetched: now), "current copy")
+        XCTAssertFalse(may(fetched: old, failed: now.addingTimeInterval(-60)), "failed a minute ago")
+        XCTAssertFalse(may(list: false, failed: now.addingTimeInterval(-60)), "no list and no network: no repeated reads")
+        XCTAssertTrue(may(fetched: old, failed: now.addingTimeInterval(-15 * 60)), "after 15 minutes")
+        XCTAssertTrue(may(force: true, fetched: now, failed: now), "pull to refresh reads at once")
+        XCTAssertTrue(may(list: false), "no list, no failure")
+        XCTAssertTrue(may(fetched: old, failed: now.addingTimeInterval(60)), "the clock was set back")
+    }
+
+    func testAFilePickedByTheUserIsKeptEvenIfNotSharedButNotIfWithdrawn() throws {
+        defer { PackageStore.shared.noteWithdrawn([]) }
+        let pkg = try FWSCPackage(data: FWSCPackageTests.makePackage(product: "FM-1_977"))
+        // the app's rule is not to offer or save a package that is not shared; the user's own copy is theirs
+        XCTAssertNoThrow(try PackageStore.shared.keep(pkg))
+        XCTAssertNotNil(PackageStore.shared.localPackage(product: "FM-1_977", sha256: pkg.sha256))
+        // withdrawn: not kept, and a copy already on the phone is not used
+        PackageStore.shared.noteWithdrawn([Revoked(sha256: pkg.sha256.uppercased(), reason: nil)])
+        XCTAssertThrowsError(try PackageStore.shared.keep(pkg))
+        XCTAssertNil(PackageStore.shared.localPackage(product: "FM-1_977", sha256: pkg.sha256))
+        XCTAssertNil(PackageStore.shared.localPackage(product: "FM-1_977"))
+    }
+
     func testRevokedPackagesAreDecoded() throws {
         let list = try ListFile.read(try signed(json(extra: #","revoked":[{"sha256":"AB","reason":"chip"}],"something":"new""#)), keys: [pub])
         XCTAssertEqual(list.revoked, [Revoked(sha256: "AB", reason: "chip")])
