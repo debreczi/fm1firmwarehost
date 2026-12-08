@@ -39,7 +39,7 @@ struct Firmware: Codable, Identifiable, Hashable {
     let hid: HID?
     /// Which flash chips it works on, as read from the package: "new", "any" or "old".
     let chip: String?
-    /// false: its maker does not allow sharing it. The app then shows its maker's page only. Absent means true.
+    /// false: not offered for sharing. The app then shows the maker's page only. Absent means true.
     let share: Bool
     /// Its picture, relative to the list's folder ("img/<id>.webp").
     let img: String?
@@ -146,7 +146,7 @@ struct Firmware: Codable, Identifiable, Hashable {
     /// Where the app downloads this package, in the order it tries them: from its maker's GitHub release. A full
     /// download link first, as GitHub's API allows only 60 requests an hour from one network; then the release file by
     /// its id; then the release's .fwsc of the listed size. The listed SHA-256 is checked whatever the source. None
-    /// when its maker does not allow sharing it.
+    /// when it is not offered for sharing.
     var makerDownloads: [MakerDownload] {
         guard share else { return [] }
         var out: [MakerDownload] = []
@@ -190,12 +190,12 @@ struct Firmware: Codable, Identifiable, Hashable {
 
     /// An entry id that can be a file name part: lowercase letters, digits, ".", "_" and "-", starting with a letter or digit.
     static func isSafeID(_ s: String) -> Bool {
-        s.range(of: "^[a-z0-9][a-z0-9._-]*$", options: .regularExpression) != nil && !s.contains("..")
+        s.range(of: "^[a-z0-9][a-z0-9._-]*\\z", options: .regularExpression) != nil && !s.contains("..")
     }
 
     /// "owner/name", as GitHub allows it.
     static func isRepoName(_ s: String) -> Bool {
-        s.range(of: "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", options: .regularExpression) != nil && !s.contains("..")
+        s.range(of: "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\\z", options: .regularExpression) != nil && !s.contains("..")
     }
 
     /// The repository and tag of a GitHub release page: https://github.com/owner/name/releases/tag/v1.2.

@@ -424,7 +424,7 @@ final class DeviceController {
 
     /// Why this firmware's package may not be installed or saved by the app: its maker does not share it, or the list withdrew it.
     private func blockReason(_ f: Firmware) -> String? {
-        if !f.share { return "\(f.name)'s maker does not allow sharing it. Its release page has it." }
+        if !f.share { return "\(f.name) is not offered for sharing here. Get it from the maker's release page." }
         return f.withdrawnReason
     }
 
@@ -954,7 +954,7 @@ final class DeviceController {
                 ?? "Several firmwares can report \(dev.identity.text), and this one did not say which it is. Choose yours and this backup becomes restorable."
             append("\(dev.identity.text) is ambiguous: no package chosen")
         } else {
-            s.packageNote = "No package found for \(dev.identity.text) in the firmware list, on this phone or among the makers' GitHub releases, or they could not be reached. Install it once through the app, or pick its .fwsc below, and this backup becomes restorable."
+            s.packageNote = withdrawnFinding ?? "No package found for \(dev.identity.text) in the firmware list, on this phone or among the makers' GitHub releases, or they could not be reached. Install it once through the app, or pick its .fwsc below, and this backup becomes restorable."
             append("no package found for \(dev.identity.text)")
         }
         finished = true
@@ -967,13 +967,20 @@ final class DeviceController {
     /// Where a package with this identity can be: the list, this phone, the maker's GitHub releases,
     /// M-VAVE's server for official versions. The first hit wins. Returns the package and where it came from.
     private func findPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
+        withdrawnFinding = nil
         guard let found = await lookUpPackage(for: identity, who: who, ambiguous: ambiguous) else { return nil }
-        if let why = packages.withdrawnReason(found.0.sha256) {
-            append(why)   // a withdrawn package is never copied into a backup
+        if packages.withdrawnReason(found.0.sha256) != nil {
+            append("This firmware was withdrawn from the list.")   // a withdrawn package is never copied into a backup
+            withdrawnFinding = "This firmware was withdrawn from the list, so its package is not saved. Install it from a file only if you got it yourself."
             return nil
         }
+        // a package the list does not share is not taken from a release; one already on the phone is the user's own copy
+        if found.1 != "phone", catalog.firmwares.contains(where: { !$0.share && $0.sha256 == found.0.sha256 }) { return nil }
         return found
     }
+
+    /// Set when the last package lookup found a withdrawn package; the backup says so.
+    private var withdrawnFinding: String?
 
     private func lookUpPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
         if let f = who?.firmware, who?.exact == true, f.product == identity {

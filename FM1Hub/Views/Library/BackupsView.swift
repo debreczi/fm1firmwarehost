@@ -248,6 +248,7 @@ struct SnapshotDetailView: View {
 /// This backup's identity can't name its firmware and the device did not say, so the user chooses. The package comes from
 /// its maker's release (or this phone), checked against the firmware list.
 struct FirmwareChoiceView: View {
+    @Environment(CatalogStore.self) private var catalog
     @Environment(LibraryStore.self) private var library
     @Environment(DeviceController.self) private var device
     @Environment(\.dismiss) private var dismiss
@@ -257,6 +258,7 @@ struct FirmwareChoiceView: View {
     var body: some View {
         // installed with this app before this backup was made: a later install says nothing about what was on it then
         let last = library.history.first { $0.success && $0.identityAfter == snapshot.identity && $0.date <= snapshot.date }?.firmwareId
+        let _ = catalog.revoked   // the withdrawn state below follows the list
         let choices = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && ($0.share ? ($0.hasMakerDownload || PackageStore.shared.isCached($0)) : PackageStore.shared.isCached($0)) }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -283,7 +285,7 @@ struct FirmwareChoiceView: View {
                 let withdrawn = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason != nil }
                 let notShared = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && !$0.share && !PackageStore.shared.isCached($0) }
                 if !notShared.isEmpty {
-                    Text("Not shared by their makers: \(notShared.map(\.name).joined(separator: ", ")). Pick the file from Files instead.")
+                    Text("Not offered for sharing: \(notShared.map(\.name).joined(separator: ", ")). Pick the file from Files instead.")
                         .font(.system(size: 13)).foregroundStyle(Theme.textDim)
                 }
                 if !withdrawn.isEmpty {

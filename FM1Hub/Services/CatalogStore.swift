@@ -179,6 +179,7 @@ final class CatalogStore {
         firmwares = strict ? cat.usable : cat.listed
         stock = cat.stock
         setRevoked(cat.revoked ?? [], union: !fresh)
+        PackageStore.shared.noteUnshared(repos: firmwares.filter { !$0.share }.compactMap(\.repo))
         updated = cat.updated ?? cat.generated
         PackageStore.shared.noteChips(firmwares, onlyOld: !fresh)   // still the list's word once it carries a newer version
     }

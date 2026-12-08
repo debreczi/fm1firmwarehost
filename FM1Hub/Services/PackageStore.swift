@@ -32,6 +32,17 @@ final class PackageStore {
 
     private let withdrawnLock = NSLock()
     private var withdrawn: [String: String] = [:]
+    private var unsharedRepos: Set<String> = []
+
+    /// Repositories with a listed entry that is not offered for sharing: their releases are not searched.
+    func noteUnshared(repos: [String]) {
+        withdrawnLock.lock(); unsharedRepos = Set(repos.map { $0.lowercased() }); withdrawnLock.unlock()
+    }
+
+    func isUnsharedRepo(_ repo: String) -> Bool {
+        withdrawnLock.lock(); defer { withdrawnLock.unlock() }
+        return unsharedRepos.contains(repo.lowercased())
+    }
 
     /// The list's `revoked` entries, by lowercase SHA-256, with a short reason.
     func noteWithdrawn(_ items: [Revoked]) {
@@ -62,7 +73,7 @@ final class PackageStore {
     /// release (`Firmware.makerDownload`). The listed SHA-256 has to match.
     func package(for f: Firmware, onProgress: ((Double) -> Void)? = nil) async throws -> FWSCPackage {
         guard f.share else {
-            throw FM1Error.package("\(f.name)'s maker does not allow sharing it. Its release page has it.")
+            throw FM1Error.package("\(f.name) is not offered for sharing here. Get it from the maker's release page.")
         }
         if let why = withdrawnReason(f.sha256) { throw FM1Error.package(why + " Nothing was written.") }
         let url = localURL(for: f)
@@ -319,7 +330,7 @@ final class PackageStore {
     /// tried, for the progress sheet.
     func releasePackage(product: String, candidates: [Firmware], version: String? = nil, onStatus: @escaping (String) -> Void) async -> FWSCPackage? {
         for f in candidates {
-            guard f.share, let repo = f.repo, Firmware.isRepoName(repo) else { continue }   // never fetch what is not shared
+            guard f.share, let repo = f.repo, Firmware.isRepoName(repo), !isUnsharedRepo(repo) else { continue }   // never fetch what is not shared
             onStatus("Checking \(f.name)'s releases on GitHub…")
             guard let listURL = ListAPI.releases(repo: repo, count: version == nil ? 4 : 30) else { continue }
             var req = URLRequest(url: listURL)

@@ -316,9 +316,12 @@ final class FirmwareListTests: XCTestCase {
     func testAnIdThatIsNotAFileNameIsSkipped() throws {
         let h = FirmwareListTests.hex
         func e(_ id: String) -> String { #"{"id":"\#(id)","name":"N","pkg":"p","product":"FM-1_900","sha256":"\#(h)"}"# }
-        let ids = ["../x", "a/b", "a\b", ".hidden", "..", "a..b", "Upper", "", "-x", "ok", "o.k_1-2"]
+        let ids = ["../x", "a/b", "a\\b", "ok\\n", ".hidden", "..", "a..b", "Upper", "", "-x", "ok", "o.k_1-2"]
         let list = try ListFile.read(try signed(json(firmwares: ids.map(e).joined(separator: ","))), keys: [pub])
         XCTAssertEqual(list.usable.map(\.id), ["ok", "o.k_1-2"])
+        XCTAssertFalse(Firmware.isSafeID("ok\n"))
+        XCTAssertFalse(Firmware.isRepoName("a/b\n"))
+        XCTAssertTrue(Firmware.isRepoName("a/b"))
         // the file name builder is safe on its own
         let f = try firmware("")
         let odd = try JSONDecoder().decode(Firmware.self, from: Data(#"{"id":"x","name":"N","version":"../v 1"}"#.utf8))
@@ -337,6 +340,17 @@ final class FirmwareListTests: XCTestCase {
         XCTAssertEqual(PackageStore.shared.cachedPackage(for: f)?.sha256, pkg.sha256)
         PackageStore.shared.noteWithdrawn([Revoked(sha256: pkg.sha256, reason: nil)])
         XCTAssertNil(PackageStore.shared.cachedPackage(for: f), "withdrawn stays refused")
+    }
+
+    func testRepositoriesWithAnUnsharedEntryAreNotSearched() throws {
+        defer { PackageStore.shared.noteUnshared(repos: []) }
+        let store = CatalogStore()
+        func e(_ id: String, _ share: String) -> String {
+            #"{"id":"\#(id)","name":"\#(id)","pkg":"p","product":"FM-1_900","sha256":"\#(FirmwareListTests.hex)","repo":"Owner/Repo"\#(share)}"#
+        }
+        XCTAssertTrue(store.apply(Data(json(firmwares: e("one", "") + "," + e("two", #","share":false"#)).utf8)))
+        XCTAssertTrue(PackageStore.shared.isUnsharedRepo("owner/repo"))
+        XCTAssertFalse(PackageStore.shared.isUnsharedRepo("other/repo"))
     }
 
     func testAMalformedEntryIsSkipped() throws {
@@ -418,7 +432,8 @@ final class FirmwareListTests: XCTestCase {
         defer { PackageStore.shared.noteWithdrawn([]) }
         let pkg = try FWSCPackage(data: FWSCPackageTests.makePackage(product: "FM-1_977"))
         // the app's rule is not to offer or save a package that is not shared; the user's own copy is theirs
-        XCTAssertNoThrow(try PackageStore.shared.keep(pkg))
+        let kept = try PackageStore.shared.keep(pkg)
+        defer { try? FileManager.default.removeItem(at: kept) }
         XCTAssertNotNil(PackageStore.shared.localPackage(product: "FM-1_977", sha256: pkg.sha256))
         // withdrawn: not kept, and a copy already on the phone is not used
         PackageStore.shared.noteWithdrawn([Revoked(sha256: pkg.sha256.uppercased(), reason: nil)])
