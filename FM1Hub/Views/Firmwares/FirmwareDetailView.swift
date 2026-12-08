@@ -46,11 +46,11 @@ struct FirmwareDetailView: View {
                 }
 
                 VStack(spacing: 10) {
-                    if firmware.needsOwnInstaller, let u = firmware.install.flatMap(URL.init) {
+                    if let why = firmware.withdrawnReason {
+                        Label(why, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Theme.warn)
+                    } else if firmware.needsOwnInstaller, let u = firmware.install.flatMap(URL.init) {
                         Link(destination: u) { Label("Install with its own installer", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         Text("This firmware is installed by its maker's own page: the package alone is not all of it.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-                    } else if firmware.withdrawnReason != nil {
-                        EmptyView()   // the reason is shown below
                     } else if !firmware.share {
                         if let u = firmware.makerPage {
                             Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
@@ -70,9 +70,6 @@ struct FirmwareDetailView: View {
                             Label(PackageStore.shared.isCached(firmware) ? "Package saved for offline use" : (saving ? "Saving…" : "Save package for offline use"), systemImage: PackageStore.shared.isCached(firmware) ? "checkmark.circle" : "arrow.down.circle")
                         }
                         .buttonStyle(SecondaryButtonStyle()).disabled(saving || PackageStore.shared.isCached(firmware))
-                    }
-                    if let why = firmware.withdrawnReason {
-                        Label(why, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Theme.warn)
                     }
                     if !saveMessage.isEmpty { Text(saveMessage).font(.system(size: 12)).foregroundStyle(Theme.textDim) }
                 }

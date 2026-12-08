@@ -16,7 +16,7 @@ struct FirmwareListView: View {
     /// The filter for newer FM-1s keeps it: it runs on both chips.
     private var showOfficial: Bool { selected.isEmpty && OfficialFirmware.matches(query, latest: device.officialLatest) }
 
-    /// Would the search alone find catalogue firmwares that the filters hide? Then the empty list says so, under the
+    /// Would the search alone find listed firmwares that the filters hide? Then the empty list says so, under the
     /// official card too.
     private var filtersHideMatches: Bool {
         let q = query.lowercased().split(separator: " ").map(String.init)

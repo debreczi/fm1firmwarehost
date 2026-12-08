@@ -280,10 +280,15 @@ struct FirmwareChoiceView: View {
                     .buttonStyle(.plain).disabled(device.isBusy)
                 }
                 // firmwares left out above: not shared by their makers, or withdrawn by the list
-                let hidden = firmwares.filter { !$0.needsOwnInstaller && ($0.withdrawnReason != nil || !$0.share) }
-                if !hidden.isEmpty {
-                    Text("\(hidden.map(\.name).joined(separator: ", ")) can't be chosen: its maker does not share it, or the list withdrew it. Pick its file instead.")
+                let withdrawn = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason != nil }
+                let notShared = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && !$0.share }
+                if !notShared.isEmpty {
+                    Text("Not shared by their makers: \(notShared.map(\.name).joined(separator: ", ")). Pick the file from Files instead.")
                         .font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                }
+                if !withdrawn.isEmpty {
+                    Text("Withdrawn by the list, so it can't be installed or saved: \(withdrawn.map(\.name).joined(separator: ", ")).")
+                        .font(.system(size: 13)).foregroundStyle(Theme.warn)
                 }
                 // no package of theirs can be chosen, as it is not all of them: their maker's page puts them back
                 ForEach(firmwares.filter(\.needsOwnInstaller)) { f in

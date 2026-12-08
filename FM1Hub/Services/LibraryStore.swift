@@ -265,7 +265,7 @@ final class LibraryStore {
 
     /// Names recovered backups after the list is loaded ("Skiff" rather than "FM-1_720" where the list knows it).
     func nameRecovered(using catalog: CatalogStore) {
-        // without a catalogue every name would come out as "another firmware", and stay so
+        // without a list every name would come out as "another firmware", and stay so
         guard !catalog.firmwares.isEmpty else { return }
         var changed = false
         for i in snapshots.indices where snapshots[i].firmwareName == snapshots[i].identity && snapshots[i].identity.hasPrefix("FM-1_") {

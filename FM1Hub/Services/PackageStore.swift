@@ -104,7 +104,8 @@ final class PackageStore {
     /// The package of a release the list names by its tag only: that release's .fwsc with the listed size and
     /// SHA-256 (a release can hold SMK-37 builds too).
     private func releaseFile(of f: Firmware, repo: String, tag: String, onProgress: ((Double) -> Void)?) async throws -> Data {
-        var req = URLRequest(url: ListAPI.gitHubRelease(repo: repo, tag: tag))
+        guard let releaseURL = ListAPI.gitHubRelease(repo: repo, tag: tag) else { throw FM1Error.package("\(f.name)'s release address is not valid.") }
+        var req = URLRequest(url: releaseURL)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue(ListAPI.userAgent, forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 20
@@ -308,9 +309,10 @@ final class PackageStore {
     /// tried, for the progress sheet.
     func releasePackage(product: String, candidates: [Firmware], version: String? = nil, onStatus: @escaping (String) -> Void) async -> FWSCPackage? {
         for f in candidates {
-            guard f.share, let repo = f.repo, !repo.isEmpty else { continue }   // never fetch what is not shared
+            guard f.share, let repo = f.repo, Firmware.isRepoName(repo) else { continue }   // never fetch what is not shared
             onStatus("Checking \(f.name)'s releases on GitHub…")
-            var req = URLRequest(url: ListAPI.releases(repo: repo, count: version == nil ? 4 : 30))
+            guard let listURL = ListAPI.releases(repo: repo, count: version == nil ? 4 : 30) else { continue }
+            var req = URLRequest(url: listURL)
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             req.setValue(ListAPI.userAgent, forHTTPHeaderField: "User-Agent")
             req.timeoutInterval = 20

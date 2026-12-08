@@ -92,8 +92,8 @@ struct Firmware: Codable, Identifiable, Hashable {
         installs = try? c.decodeIfPresent(Int.self, forKey: .installs)
         hid = try? c.decodeIfPresent(HID.self, forKey: .hid)
         chip = try? c.decodeIfPresent(String.self, forKey: .chip)
-        // absent or null: shared. A value that is not a Bool: not shared (a restriction fails closed)
-        if c.contains(.share), (try? c.decodeNil(forKey: .share)) != true {
+        // absent: shared. Present but not a Bool, null included: not shared (a restriction fails closed)
+        if c.contains(.share) {
             share = (try? c.decode(Bool.self, forKey: .share)) ?? false
         } else {
             share = true
@@ -155,7 +155,7 @@ struct Firmware: Codable, Identifiable, Hashable {
         }
         let page = Firmware.gitHubRelease(release)
         if let id = assetID, let r = page?.repo ?? repo, Firmware.isRepoName(r) {
-            out.append(.asset(ListAPI.gitHubAsset(repo: r, id: id)))
+            if let u = ListAPI.gitHubAsset(repo: r, id: id) { out.append(.asset(u)) }
         }
         if let page, let tag = page.tag { out.append(.release(repo: page.repo, tag: tag)) }
         return out
@@ -296,6 +296,24 @@ enum MakerDownload: Equatable {
 struct Revoked: Codable, Hashable {
     let sha256: String
     let reason: String?
+
+    enum CodingKeys: String, CodingKey { case sha256, reason }
+
+    init(sha256: String, reason: String?) {
+        self.sha256 = sha256
+        self.reason = reason
+    }
+
+    /// Only a well-formed `sha256` (64 lowercase hex digits) is required; `reason` is read if it is a string.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let sha = try c.decode(String.self, forKey: .sha256)
+        guard Catalog.isSHA256(sha) else {
+            throw DecodingError.dataCorruptedError(forKey: .sha256, in: c, debugDescription: "not a SHA-256")
+        }
+        sha256 = sha
+        reason = try? c.decodeIfPresent(String.self, forKey: .reason)
+    }
 }
 
 /// The JSON of the signed list. Everything but `firmwares` can be missing; an entry that can't be read is skipped.
@@ -334,8 +352,8 @@ struct Catalog: Decodable {
         updated = try? c.decodeIfPresent(String.self, forKey: .updated)
         firmwares = try c.decode([Lossy].self, forKey: .firmwares).compactMap(\.value)
         stock = try? c.decodeIfPresent(StockFirmware.self, forKey: .stock)
-        // valid items are kept; a `revoked` that is present but not a list refuses the whole list
-        if c.contains(.revoked), (try? c.decodeNil(forKey: .revoked)) != true {
+        // valid items are kept; a `revoked` that is present but not a list (null included) refuses the whole list
+        if c.contains(.revoked) {
             guard let items = try? c.decode([LossyRevoked].self, forKey: .revoked) else {
                 throw DecodingError.dataCorruptedError(forKey: .revoked, in: c, debugDescription: "revoked is not a list")
             }
@@ -345,19 +363,24 @@ struct Catalog: Decodable {
         }
     }
 
-    /// The entries the app can use: an id, an identity, and a package link or a SHA-256. The first of equal ids stays.
-    /// `listed`, and a SHA-256 of 64 lowercase hex digits: the package is checked against it.
-    var usable: [Firmware] { listed.filter { Catalog.isSHA256($0.sha256) } }
+    /// Entries with an id, a name, an identity, a package link or hash, and a 64-character lowercase hex SHA-256.
+    /// Entries are checked first, then of equal ids the first valid one stays.
+    var usable: [Firmware] { select(strict: true) }
+
+    /// The same without the SHA-256 rule (the unsigned path of the tests).
+    var listed: [Firmware] { select(strict: false) }
+
+    private func select(strict: Bool) -> [Firmware] {
+        var seen = Set<String>()
+        return firmwares.filter { f in
+            guard !f.id.isEmpty, !f.name.isEmpty, !f.product.isEmpty, !f.pkg.isEmpty || !f.sha256.isEmpty else { return false }
+            if strict && !Catalog.isSHA256(f.sha256) { return false }
+            return seen.insert(f.id).inserted
+        }
+    }
 
     static func isSHA256(_ s: String) -> Bool {
         s.utf8.count == 64 && s.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }
-    }
-
-    var listed: [Firmware] {
-        var seen = Set<String>()
-        return firmwares.filter {
-            !$0.id.isEmpty && !$0.name.isEmpty && !$0.product.isEmpty && (!$0.pkg.isEmpty || !$0.sha256.isEmpty) && seen.insert($0.id).inserted
-        }
     }
 }
 
@@ -452,10 +475,10 @@ enum ListAPI {
     /// M-VAVE's current official FM-1 firmware, the file behind "PC Firmware > FM-1" on m-vave.com/download.
     static let officialLatest = URL(string: "https://yms-file-store.oss-cn-hongkong.aliyuncs.com/software/firmware/FM-1.fwsc")!
     static let officialNotes = URL(string: "https://yms-file-store.oss-cn-hongkong.aliyuncs.com/software/releaseNote/firmware/FM-1.txt")!
-    static func releases(repo: String, count: Int = 4) -> URL { URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=\(count)")! }
+    static func releases(repo: String, count: Int = 4) -> URL? { Firmware.isRepoName(repo) ? URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=\(count)") : nil }
     /// A release file by its id; asked with Accept: application/octet-stream, GitHub sends the file itself.
-    static func gitHubAsset(repo: String, id: String) -> URL { URL(string: "https://api.github.com/repos/\(repo)/releases/assets/\(id)")! }
-    static func gitHubRelease(repo: String, tag: String) -> URL { URL(string: "https://api.github.com/repos/\(repo)/releases/tags/\(pathSegment(tag))")! }
+    static func gitHubAsset(repo: String, id: String) -> URL? { Firmware.isRepoName(repo) ? URL(string: "https://api.github.com/repos/\(repo)/releases/assets/\(id)") : nil }
+    static func gitHubRelease(repo: String, tag: String) -> URL? { Firmware.isRepoName(repo) ? URL(string: "https://api.github.com/repos/\(repo)/releases/tags/\(pathSegment(tag))") : nil }
     /// M-VAVE's V15 where M-VAVE publish it (m-vave/fm1_open, Apache-2.0), at a pinned commit.
     static let stockV15 = URL(string: "https://raw.githubusercontent.com/m-vave/fm1_open/b178ac43c25f010c60a878056fb5331fe693fd62/sdk/firmware/FM-1_015.fwsc")!
     static let appRepository = URL(string: "https://github.com/debreczi/fm1firmwarehost")!

@@ -60,7 +60,7 @@ final class FirmwareListTests: XCTestCase {
     func testAReleaseNamedByItsTagOnly() throws {
         let f = try firmware(#","repo":"zvenson/dxsloop","release":"https://github.com/zvenson/dxsloop/releases/tag/v4.0.2""#)
         XCTAssertEqual(f.makerDownload, .release(repo: "zvenson/dxsloop", tag: "v4.0.2"))
-        XCTAssertEqual(ListAPI.gitHubRelease(repo: "zvenson/dxsloop", tag: "v4.0.2").absoluteString,
+        XCTAssertEqual(ListAPI.gitHubRelease(repo: "zvenson/dxsloop", tag: "v4.0.2")?.absoluteString,
                        "https://api.github.com/repos/zvenson/dxsloop/releases/tags/v4.0.2")
     }
 
@@ -250,7 +250,7 @@ final class FirmwareListTests: XCTestCase {
 
     func testAnEmptyListStillWithdrawsWhatItSays() throws {
         UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
-        defer { UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey); PackageStore.shared.noteWithdrawn([]) }
+        defer { UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey); UserDefaults.standard.removeObject(forKey: CatalogStore.revokedKey); PackageStore.shared.noteWithdrawn([]) }
         let store = CatalogStore()
         UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
         XCTAssertTrue(store.accept(try signed(json(seq: 3)), keys: [pub]))
@@ -267,6 +267,49 @@ final class FirmwareListTests: XCTestCase {
         }
         XCTAssertTrue(store.apply(Data(json(firmwares: e("one", "") + "," + e("two", #","share":false"#)).utf8)))
         XCTAssertEqual(store.familyCandidates(for: "FM-1_900").map(\.id), ["one"])
+    }
+
+    func testTheFirstValidEntryOfAnIdStays() throws {
+        let h = FirmwareListTests.hex
+        let bad = #"{"id":"a--b","name":"Bad","pkg":"p","product":"FM-1_900","sha256":"zz"}"#
+        let good = #"{"id":"a--b","name":"Good","pkg":"p","product":"FM-1_900","sha256":"\#(h)"}"#
+        let other = #"{"id":"a--b","name":"Later","pkg":"p","product":"FM-1_900","sha256":"\#(FirmwareListTests.hex2)"}"#
+        let list = try ListFile.read(try signed(json(firmwares: [bad, good, other].joined(separator: ","))), keys: [pub])
+        XCTAssertEqual(list.usable.map(\.name), ["Good"])
+    }
+
+    func testWithdrawnPackagesAreKeptAcrossLaunchesAndCanBeLifted() throws {
+        let h = FirmwareListTests.hex, h2 = FirmwareListTests.hex2
+        func revoking(_ items: String...) -> String {
+            let parts = items.map { "{\"sha256\":\"" + $0 + "\",\"reason\":\"chip\"}" }
+            return ",\"revoked\":[" + parts.joined(separator: ",") + "]"
+        }
+        let store = CatalogStore()
+        func clean() {
+            UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
+            UserDefaults.standard.removeObject(forKey: CatalogStore.revokedKey)
+            PackageStore.shared.noteWithdrawn([])
+        }
+        clean()
+        defer { clean() }
+        XCTAssertTrue(store.accept(try signed(json(seq: 1, extra: revoking(h))), keys: [pub]))
+        XCTAssertNotNil(PackageStore.shared.withdrawnReason(h))
+        // a list accepted in full makes its own revoked the set: h is lifted, h2 is withdrawn
+        XCTAssertTrue(store.accept(try signed(json(seq: 2, extra: revoking(h2))), keys: [pub]))
+        XCTAssertNil(PackageStore.shared.withdrawnReason(h))
+        XCTAssertNotNil(PackageStore.shared.withdrawnReason(h2))
+        // a signed list with nothing usable, and no revocations, lifts nothing
+        XCTAssertFalse(store.accept(try signed(json(seq: 3, firmwares: "", extra: #","revoked":[]"#)), keys: [pub]))
+        XCTAssertNotNil(PackageStore.shared.withdrawnReason(h2))
+        // and one that revokes more only adds
+        XCTAssertFalse(store.accept(try signed(json(seq: 4, firmwares: "", extra: revoking(h))), keys: [pub]))
+        XCTAssertNotNil(PackageStore.shared.withdrawnReason(h))
+        XCTAssertNotNil(PackageStore.shared.withdrawnReason(h2))
+        // after a relaunch
+        PackageStore.shared.noteWithdrawn([])
+        _ = CatalogStore()
+        XCTAssertNotNil(PackageStore.shared.withdrawnReason(h))
+        XCTAssertNotNil(PackageStore.shared.withdrawnReason(h2))
     }
 
     func testAMalformedEntryIsSkipped() throws {
@@ -304,17 +347,21 @@ final class FirmwareListTests: XCTestCase {
         XCTAssertFalse(try firmware(#","share":0"#).share)
         XCTAssertFalse(try firmware(#","share":"yes""#).share)
         XCTAssertTrue(try firmware(#","share":true"#).share)
-        XCTAssertTrue(try firmware(#","share":null"#).share, "null is the same as absent")
+        XCTAssertFalse(try firmware(#","share":null"#).share, "present, and not a Bool")
         XCTAssertEqual(try firmware(#","share":"no","repo":"a/b""#, pkg: "https://github.com/a/b/releases/download/v1/x.fwsc").makerDownloads, [])
     }
 
     func testRevokedItemsAreDecodedOneByOne() throws {
-        let extra = #","revoked":[{"reason":"chip"},{"sha256":"AB","reason":"chip"},7,null,{"sha256":null}]"#
+        let h = FirmwareListTests.hex
+        let extra = #","revoked":[{"reason":"chip"},{"sha256":"\#(h)","reason":"chip"},7,null,{"sha256":null},{"sha256":"AB"},{"sha256":"\#(h.uppercased())"}]"#
         let list = try ListFile.read(try signed(json(extra: extra)), keys: [pub])
-        XCTAssertEqual(list.revoked, [Revoked(sha256: "AB", reason: "chip")], "the valid item stays")
+        XCTAssertEqual(list.revoked, [Revoked(sha256: h, reason: "chip")], "the valid item stays; a malformed hash is skipped")
         XCTAssertEqual(failure(try signed(json(extra: #","revoked":"oops""#)), keys: [pub]), .unreadable, "present but not a list")
         XCTAssertEqual(failure(try signed(json(extra: #","revoked":{"sha256":"AB"}"#)), keys: [pub]), .unreadable)
-        XCTAssertNil(failure(try signed(json(extra: #","revoked":null"#)), keys: [pub]), "null is the same as absent")
+        XCTAssertEqual(failure(try signed(json(extra: #","revoked":null"#)), keys: [pub]), .unreadable, "present, and not a list")
+        let odd = try ListFile.read(try signed(json(extra: #","revoked":[{"sha256":"\#(h)","reason":5},{"sha256":"\#(FirmwareListTests.hex2)","reason":["x"]}]"#)), keys: [pub])
+        XCTAssertEqual(odd.revoked?.map(\.sha256), [h, FirmwareListTests.hex2], "a reason that is not a string does not skip the item")
+        XCTAssertEqual(odd.revoked?.compactMap(\.reason), [])
     }
 
     func testEqualIdsKeepTheFirst() throws {
@@ -354,8 +401,8 @@ final class FirmwareListTests: XCTestCase {
     }
 
     func testRevokedPackagesAreDecoded() throws {
-        let list = try ListFile.read(try signed(json(extra: #","revoked":[{"sha256":"AB","reason":"chip"}],"something":"new""#)), keys: [pub])
-        XCTAssertEqual(list.revoked, [Revoked(sha256: "AB", reason: "chip")])
+        let list = try ListFile.read(try signed(json(extra: #","revoked":[{"sha256":"\#(FirmwareListTests.hex)","reason":"chip"}],"something":"new""#)), keys: [pub])
+        XCTAssertEqual(list.revoked, [Revoked(sha256: FirmwareListTests.hex, reason: "chip")])
         let none = try ListFile.read(try signed(json()), keys: [pub])
         XCTAssertNil(none.revoked)
     }

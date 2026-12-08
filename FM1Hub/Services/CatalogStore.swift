@@ -29,9 +29,15 @@ final class CatalogStore {
     static let seqKey = "catalogSeq"
     /// When the last read failed or was refused.
     static let failedAtKey = "catalogFailedAt"
+    /// The withdrawn packages (JSON), kept so they stay withdrawn after a relaunch.
+    static let revokedKey = "catalogRevoked"
 
     init() {
         fetchedAt = UserDefaults.standard.object(forKey: Self.fetchedAtKey) as? Date
+        if let saved = UserDefaults.standard.data(forKey: Self.revokedKey), let items = try? JSONDecoder().decode([Revoked].self, from: saved) {
+            revoked = items
+            PackageStore.shared.noteWithdrawn(items)
+        }
         for stale in ["catalogNextFetch", "catalogError", "catalogErrorBuild", "catalogUnreadable"] {
             UserDefaults.standard.removeObject(forKey: stale)
         }
@@ -118,6 +124,16 @@ final class CatalogStore {
         UserDefaults.standard.set(fetchedAt, forKey: Self.fetchedAtKey)
     }
 
+    /// The withdrawn set. A list accepted in full makes its own `revoked` the set, so a revocation can be lifted;
+    /// `union`: a copy read from the phone, or a list with nothing usable, only adds to it. Kept across launches.
+    private func setRevoked(_ items: [Revoked], union: Bool) {
+        var all = union ? revoked : []
+        for r in items where !all.contains(where: { $0.sha256.lowercased() == r.sha256.lowercased() }) { all.append(r) }
+        revoked = all
+        PackageStore.shared.noteWithdrawn(all)
+        UserDefaults.standard.set(try? JSONEncoder().encode(all), forKey: Self.revokedKey)
+    }
+
     /// The `seq` of the list last accepted; `rememberSeq` keeps it once its file is on the phone.
     private(set) var acceptedSeq: Int?
 
@@ -139,8 +155,7 @@ final class CatalogStore {
             // a signed list with nothing usable still withdraws what it says to withdraw
             if (error as? ListFile.Failure) == .empty,
                let list = try? ListFile.read(file, keys: keys, highestSeq: UserDefaults.standard.integer(forKey: Self.seqKey), allowEmpty: true) {
-                revoked = list.revoked ?? []
-                PackageStore.shared.noteWithdrawn(revoked)
+                setRevoked(list.revoked ?? [], union: true)   // only adds to what is withdrawn
             }
             if fresh { self.error = (error as? ListFile.Failure)?.text ?? ListFile.Failure.unreadable.text }
             return false
@@ -162,8 +177,7 @@ final class CatalogStore {
     private func use(_ cat: Catalog, fresh: Bool, strict: Bool) {
         firmwares = strict ? cat.usable : cat.listed
         stock = cat.stock
-        revoked = cat.revoked ?? []
-        PackageStore.shared.noteWithdrawn(revoked)
+        setRevoked(cat.revoked ?? [], union: !fresh)
         updated = cat.updated ?? cat.generated
         PackageStore.shared.noteChips(firmwares, onlyOld: !fresh)   // still the list's word once it carries a newer version
     }
@@ -180,7 +194,7 @@ final class CatalogStore {
     }
 
     /// Can't this identity alone name a firmware? Then nothing may be taken for it: several firmwares have it, or none
-    /// does and several ranges cover it; without the catalogue nothing is known; and an official-looking number can be a
+    /// does and several ranges cover it; without the list nothing is known; and an official-looking number can be a
     /// custom firmware's. One firmware that has it, with other ranges covering it, still names that one, as the list says
     /// (FM-1_714 is Matryoshka), but no backup can be sure of it: see `packageIsUnconfirmed`.
     func identityIsAmbiguous(_ identity: String) -> Bool {
@@ -247,7 +261,7 @@ final class CatalogStore {
         guard let id = FM1Identity.parse(text: text), let us = text.lastIndex(of: "_") else { return [] }
         let digits = text[text.index(after: us)...]
         var out: [Firmware] = []
-        for f in firmwares where f.share && !f.repo.isNilOrEmpty {   // a package that is not shared is never looked for
+        for f in firmwares where f.share && f.repo.map(Firmware.isRepoName) == true {   // a package that is not shared is never looked for
             let own = f.productDigits
             var hit = false
             if let ident = f.ident, ident != Firmware.anyIdentity, let re = try? NSRegularExpression(pattern: "^(?:" + ident + ")$"),
