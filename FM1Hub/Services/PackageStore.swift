@@ -82,7 +82,7 @@ final class PackageStore {
     /// The package of a listed firmware: from disk when it is there and still matches, else from its maker's GitHub
     /// release (`Firmware.makerDownload`). The listed SHA-256 has to match.
     func package(for f: Firmware, onProgress: ((Double) -> Void)? = nil) async throws -> FWSCPackage {
-        guard f.share else {
+        guard f.share, !isUnsharedHash(f.sha256) else {   // per entry, and per hash: another entry may list the same package as not shared
             throw FM1Error.package(f.notSharedText)
         }
         if let why = withdrawnReason(f.sha256) { throw FM1Error.package(why + " Nothing was written.") }

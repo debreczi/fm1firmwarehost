@@ -210,6 +210,8 @@ final class FirmwareListTests: XCTestCase {
             UserDefaults.standard.removeObject(forKey: CatalogStore.revokedKey)
             PackageStore.shared.noteUnshared(repos: [], hashes: [])
             PackageStore.shared.noteWithdrawn([])
+            UserDefaults.standard.removeObject(forKey: "chipBySHA256")
+            UserDefaults.standard.removeObject(forKey: "stockLoaderSHA256s")
         }
         let store = CatalogStore()
         UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)   // after init, which may load a cached list
@@ -384,6 +386,18 @@ final class FirmwareListTests: XCTestCase {
         let f = try firmware(#","share":false,"release":"https://github.com/o/r/releases/tag/v1""#)
         XCTAssertTrue(f.notSharedText.contains("not offered for sharing"))
         XCTAssertFalse(f.notSharedText.contains("maker"), "an error text has no link beside it")
+    }
+
+    func testASharedEntryWithAnUnsharedHashIsRefused() async throws {
+        defer { PackageStore.shared.noteUnshared(repos: [], hashes: []) }
+        let shared = try firmware("")
+        PackageStore.shared.noteUnshared(repos: [], hashes: [shared.sha256.uppercased()])
+        do {
+            _ = try await PackageStore.shared.package(for: shared)
+            XCTFail("a package another entry lists as not shared must be refused")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("not offered for sharing"), error.localizedDescription)
+        }
     }
 
     func testEveryRepositoryAnEntryPointsAtIsUnshared() throws {

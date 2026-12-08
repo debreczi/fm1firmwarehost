@@ -424,7 +424,7 @@ final class DeviceController {
 
     /// Why this firmware's package may not be installed or saved by the app: its maker does not share it, or the list withdrew it.
     private func blockReason(_ f: Firmware) -> String? {
-        if !f.share { return f.notSharedText }
+        if !f.share || packages.isUnsharedHash(f.sha256) { return f.notSharedText }
         return f.withdrawnReason
     }
 
@@ -1007,11 +1007,14 @@ final class DeviceController {
     private func lookUpPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
         if let f = who?.firmware, who?.exact == true, f.product == identity {
             phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
+            // not shared: only the user's own copy on the phone may go into the backup
+            if !f.share { return packages.cachedPackage(for: f).map { ($0, "phone") } }
             if let p = try? await packages.package(for: f) { return (p, "list") }
         }
         // It named itself with a version the list does not have: its maker's release of that very version, on this identity.
         if let f = who?.firmware, who?.exact != true, let v = f.versionSaid(in: reportedName) {
             phase = .searching("Checking \(f.name)'s releases on GitHub…")
+            if !f.share { releaseSkip = .skippedUnshared }
             if f.share {
                 let r = await packages.releasePackage(product: identity, candidates: [f], version: v, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } })
                 if case .found(let p) = r { return (p, DeviceController.namedRelease) }

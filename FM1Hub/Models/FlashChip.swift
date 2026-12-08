@@ -82,7 +82,7 @@ enum ChipWarning: Equatable, Hashable {
     case unknownPackage
     /// The FM-1 reported the newer chip, and the app can't tell what the firmware supports.
     case newerChipUnknownPackage
-    /// The FM-1 reported a chip the app doesn't know, and the firmware is not known to work on any chip.
+    /// The FM-1 reported a chip the app doesn't know, and the firmware is not known to work on that chip.
     case unknownChip(UInt32)
 }
 
@@ -165,7 +165,7 @@ enum ChipGuard {
             return "Your FM-1 reports \(chipPhrase(id)). The app can't tell whether this firmware supports it. If it doesn't, it may brick your FM-1."
         case .refused(let id):
             return "Your FM-1 has \(chipPhrase(id)), and this firmware is made for the first FM-1s only: it may brick your FM-1. Nothing was installed: the app never installs firmwares for the first FM-1s on it."
-                + (id == FlashChip.newer ? " Firmwares marked “newer FM-1s too” work on it." : "")
+                + (id == FlashChip.newer ? " Firmwares marked “newer FM-1s too” or “Both chips” work on it." : "")
         }
     }
 
