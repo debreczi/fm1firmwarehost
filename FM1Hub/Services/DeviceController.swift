@@ -1009,16 +1009,16 @@ final class DeviceController {
             // not shared: only the user's own copy on the phone (kept, picked or from an older backup) may go into the backup
             if !f.isShared {
                 phase = .searching("Looking on this phone…")
-                return (packages.cachedPackage(for: f) ?? packages.localPackage(product: f.product, sha256: f.sha256)).map { ($0, "phone") }
+                return packages.ownCopy(for: f).map { ($0, "phone") }
             }
             phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
             if let p = try? await packages.package(for: f) { return (p, "list") }
         }
         // It named itself with a version the list does not have: its maker's release of that very version, on this identity.
         if let f = who?.firmware, who?.exact != true, let v = f.versionSaid(in: reportedName) {
-            phase = .searching("Checking \(f.name)'s releases on GitHub…")
             if !f.isShared { releaseSkip = .skippedUnshared }
             if f.isShared {
+                phase = .searching("Checking \(f.name)'s releases on GitHub…")
                 let r = await packages.releasePackage(product: identity, candidates: [f], version: v, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } })
                 if case .found(let p) = r { return (p, DeviceController.namedRelease) }
                 releaseSkip = r
@@ -1092,13 +1092,22 @@ final class DeviceController {
         guard !isBusy else { return }
         // a package already on the phone may go into the user's own backup even when its maker does not share it
         if let why = f.withdrawnReason { refuse(f, why, kind: .snapshot); return }
-        if !f.isShared, packages.cachedPackage(for: f) == nil, let why = blockReason(f) { refuse(f, why, kind: .snapshot); return }
-        guard !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f), catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
+        let own = f.isShared ? nil : packages.ownCopy(for: f)
+        if !f.isShared, own == nil, let why = blockReason(f) { refuse(f, why, kind: .snapshot); return }
+        guard !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f) || own != nil, catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
-            phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
             let pkg: FWSCPackage
-            if let kept = packages.cachedPackage(for: f) { pkg = kept } else { pkg = try await packages.package(for: f) }
+            if let own {
+                phase = .searching("Using the copy on this phone…")
+                pkg = own
+            } else if let kept = packages.cachedPackage(for: f) {
+                phase = .searching("Using the copy on this phone…")
+                pkg = kept
+            } else {
+                phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
+                pkg = try await packages.package(for: f)
+            }
             if Task.isCancelled { throw FM1Error.cancelled }
             var s = snapshot
             try storePackage(pkg, in: &s, confirmed: f.isNamed(by: snapshot.reportedName, identity: snapshot.identity))

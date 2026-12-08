@@ -259,7 +259,7 @@ struct FirmwareChoiceView: View {
         // installed with this app before this backup was made: a later install says nothing about what was on it then
         let last = library.history.first { $0.success && $0.identityAfter == snapshot.identity && $0.date <= snapshot.date }?.firmwareId
         let _ = catalog.revoked   // the withdrawn state below follows the list
-        let choices = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && ($0.isShared ? ($0.hasMakerDownload || PackageStore.shared.isCached($0)) : PackageStore.shared.isCached($0)) }
+        let choices = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && ($0.isShared ? ($0.hasMakerDownload || PackageStore.shared.isCached($0)) : PackageStore.shared.ownCopy(for: $0) != nil) }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("\(firmwares.count > 1 ? "Several firmwares" : firmwares.first?.name ?? "A firmware") can report \(snapshot.identity). Choose what was on your FM-1 when you made this backup, and its package, from its maker's release, goes into the backup. The list has only each firmware's newest version.")
@@ -283,7 +283,7 @@ struct FirmwareChoiceView: View {
                 }
                 // firmwares left out above: not shared by their makers, or withdrawn by the list
                 let withdrawn = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason != nil }
-                let notShared = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && !$0.isShared && !PackageStore.shared.isCached($0) }
+                let notShared = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && !$0.isShared && PackageStore.shared.ownCopy(for: $0) == nil }
                 if !notShared.isEmpty {
                     Text("Not offered for sharing: \(notShared.map(\.name).joined(separator: ", ")). Pick the file from Files instead.")
                         .font(.system(size: 13)).foregroundStyle(Theme.textDim)
@@ -300,7 +300,7 @@ struct FirmwareChoiceView: View {
                     }
                 }
                 // the app downloads packages only from their makers' GitHub releases: these are on their makers' pages
-                ForEach(firmwares.filter { !$0.needsOwnInstaller && !$0.hasMakerDownload && !PackageStore.shared.isCached($0) }) { f in
+                ForEach(firmwares.filter { !$0.needsOwnInstaller && $0.isShared && !$0.hasMakerDownload && !PackageStore.shared.isCached($0) }) { f in
                     if let u = f.makerPage {
                         Link(destination: u) { Label("\(f.name): its package is on its maker's page", systemImage: "arrow.up.right.square") }
                             .font(.system(size: 13))

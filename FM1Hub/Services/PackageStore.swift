@@ -25,6 +25,11 @@ final class PackageStore {
         return p
     }
 
+    /// The user's own copy of a package on the phone: the one saved for it, or a picked file or earlier backup with its hash.
+    func ownCopy(for f: Firmware) -> FWSCPackage? {
+        cachedPackage(for: f) ?? localPackage(product: f.product, sha256: f.sha256)
+    }
+
     func localURL(for f: Firmware) -> URL { Paths.packages.appendingPathComponent(fileName(for: f)) }
     var stockURL: URL { Paths.packages.appendingPathComponent("FM-1_015-official-V15.fwsc") }
 
