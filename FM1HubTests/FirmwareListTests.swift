@@ -269,11 +269,13 @@ final class FirmwareListTests: XCTestCase {
     }
 
     func testAPackageThatIsNotSharedIsNotLookedFor() throws {
+        defer { PackageStore.shared.noteUnshared(repos: [], hashes: []) }
         let store = CatalogStore()
-        func e(_ id: String, _ share: String) -> String {
-            #"{"id":"\#(id)","name":"\#(id)","pkg":"p","product":"FM-1_900","sha256":"\#(FirmwareListTests.hex)","repo":"o/\#(id)"\#(share)}"#
+        // distinct hashes: an entry with the hash of a not-shared one is itself not shared
+        func e(_ id: String, _ hash: String, _ share: String) -> String {
+            #"{"id":"\#(id)","name":"\#(id)","pkg":"p","product":"FM-1_900","sha256":"\#(hash)","repo":"o/\#(id)"\#(share)}"#
         }
-        XCTAssertTrue(store.apply(Data(json(firmwares: e("one", "") + "," + e("two", #","share":false"#)).utf8)))
+        XCTAssertTrue(store.apply(Data(json(firmwares: e("one", FirmwareListTests.hex, "") + "," + e("two", FirmwareListTests.hex2, #","share":false"#)).utf8)))
         XCTAssertEqual(store.familyCandidates(for: "FM-1_900").map(\.id), ["one"])
     }
 
