@@ -10,11 +10,14 @@ struct FirmwareDetailView: View {
     @State private var prompt: InstallPrompt?
     @State private var saving = false
     @State private var saveMessage = ""
+    /// Whether a package that checks out is saved, found off the main thread; until then the file names say.
+    @State private var savedVerified: Bool?
 
     var body: some View {
         let c = Look.colour(for: firmware.id)
         let _ = catalog.revoked   // the withdrawn state below follows the list
         let shared = firmware.isShared
+        let saved = savedVerified ?? PackageStore.shared.isCached(firmware)
         let onDevice = device.isRunning(firmware)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -58,7 +61,7 @@ struct FirmwareDetailView: View {
                             Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         }
                         Text(firmware.notSharedText).font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-                    } else if !firmware.hasMakerDownload, !PackageStore.shared.isCached(firmware) {
+                    } else if !firmware.hasMakerDownload, !saved {
                         if let u = firmware.makerPage {
                             Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         }
@@ -67,11 +70,11 @@ struct FirmwareDetailView: View {
                         Button { ask() } label: { Label(onDevice ? "Install again" : "Install on the FM-1", systemImage: "bolt.fill") }
                             .buttonStyle(PrimaryButtonStyle(tint: c)).disabled(device.isBusy)
                     }
-                    if shared && firmware.withdrawnReason == nil && (firmware.hasMakerDownload || PackageStore.shared.isCached(firmware)) {
+                    if shared && firmware.withdrawnReason == nil && (firmware.hasMakerDownload || saved) {
                         Button { save() } label: {
-                            Label(PackageStore.shared.isCached(firmware) ? "Package saved for offline use" : (saving ? "Saving…" : "Save package for offline use"), systemImage: PackageStore.shared.isCached(firmware) ? "checkmark.circle" : "arrow.down.circle")
+                            Label(saved ? "Package saved for offline use" : (saving ? "Saving…" : "Save package for offline use"), systemImage: saved ? "checkmark.circle" : "arrow.down.circle")
                         }
-                        .buttonStyle(SecondaryButtonStyle()).disabled(saving || PackageStore.shared.isCached(firmware))
+                        .buttonStyle(SecondaryButtonStyle()).disabled(saving || saved)
                     }
                     if !saveMessage.isEmpty { Text(saveMessage).font(.system(size: 12)).foregroundStyle(Theme.textDim) }
                 }
@@ -130,6 +133,10 @@ struct FirmwareDetailView: View {
             .padding(16)
         }
         .hubBackground()
+        .task(id: "\(firmware.id)-\(saving)") {
+            let f = firmware
+            savedVerified = await Task.detached { PackageStore.shared.hasVerifiedCopy(f) }.value
+        }
         .navigationTitle(firmware.name)
         .navigationBarTitleDisplayMode(.inline)
         .installPrompt($prompt) { settings.newerChipOnly = true; dismiss() }

@@ -81,9 +81,35 @@ final class PackageStore {
     /// picked file, or saved before the list's ids changed). Names only: nothing is read, so a view can ask. `package(for:)`
     /// checks the file's real hash before it is used.
     func isCached(_ f: Firmware) -> Bool {
-        if FileManager.default.fileExists(atPath: localURL(for: f).path) { return true }
-        let tail = "-\(f.sha256.lowercased().prefix(8)).fwsc"
-        return cachedFiles().contains { $0.lastPathComponent.lowercased().hasSuffix(tail) }
+        let names = cachedNames()
+        return names.contains(fileName(for: f).lowercased()) || names.contains { $0.hasSuffix(hashTail(f)) }
+    }
+
+    private func hashTail(_ f: Firmware) -> String { "-\(f.sha256.lowercased().prefix(8)).fwsc" }
+
+    private var nameMemo: (names: Set<String>, at: Date)?
+
+    /// The cache's file names (lower case), kept in memory: refreshed when the app writes or deletes a file, and after
+    /// 10 seconds (files can also arrive through the Files app).
+    private func cachedNames() -> Set<String> {
+        withdrawnLock.lock(); defer { withdrawnLock.unlock() }
+        if let m = nameMemo, Date().timeIntervalSince(m.at) < 10 { return m.names }
+        let names = Set(cachedFiles().map { $0.lastPathComponent.lowercased() })
+        nameMemo = (names, Date())
+        return names
+    }
+
+    private func cacheChanged() { withdrawnLock.lock(); nameMemo = nil; withdrawnLock.unlock() }
+
+    /// Is a package that really is this firmware's saved? Reads and hashes the file: not for a view body, off the main thread.
+    func hasVerifiedCopy(_ f: Firmware) -> Bool {
+        if cachedPackage(for: f) != nil { return true }
+        let tail = hashTail(f)
+        for u in cachedFiles() where u.lastPathComponent.lowercased().hasSuffix(tail) {
+            if let d = try? Data(contentsOf: u), let p = try? FWSCPackage(data: d),
+               p.sha256 == f.sha256, p.product == f.product, withdrawnReason(p.sha256) == nil { return true }
+        }
+        return false
     }
 
     // MARK: The makers
@@ -131,6 +157,7 @@ final class PackageStore {
                 guard p.sha256 == f.sha256 else { problem = "The package on \(f.name)'s release does not match the list (SHA-256). Nothing was written."; changed = true; continue }
                 guard p.product == f.product else { problem = "The package identity is \(p.product), the list says \(f.product). Nothing was written."; changed = true; continue }
                 try? data.write(to: url, options: .atomic)
+                cacheChanged()
                 return p
             } catch FM1Error.cancelled {
                 throw FM1Error.cancelled
@@ -177,6 +204,7 @@ final class PackageStore {
         let p = try FWSCPackage(data: data)
         guard p.isStockV15 else { throw FM1Error.package("This is not the unmodified official FM-1 V15 file.") }
         try? data.write(to: stockURL, options: .atomic)
+        cacheChanged()
         return p
     }
 
@@ -294,6 +322,7 @@ final class PackageStore {
         if let there = try? Data(contentsOf: url), FWSCPackage.sha256Hex(there) == p.sha256 { return url }
         do {
             try Data(p.bytes).write(to: url, options: .atomic)
+            cacheChanged()
         } catch {
             throw FM1Error.package("The package could not be stored on the phone (\(error.localizedDescription)). Free some space and try again.")
         }
@@ -505,6 +534,7 @@ final class PackageStore {
 
     func clearCache() {
         for u in cachedFiles() { try? FileManager.default.removeItem(at: u) }
+        cacheChanged()
         // that answer's file is gone with them: the next check must not be skipped
         UserDefaults.standard.removeObject(forKey: Self.officialCheckedAtKey)
         UserDefaults.standard.removeObject(forKey: Self.officialCheckedProductKey)

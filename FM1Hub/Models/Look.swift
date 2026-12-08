@@ -17,7 +17,10 @@ enum Look {
     static let wide: Set<String> = ["felucca", "salt", "melodee", "ghoulbox", "waveloop", "duell", "felucca8", "obervave", "fm1sid", "fm1gm", "niagara", "kawa", "coralflower"]
 
     /// The short name of an id: the old ids ("felucca") and the new ones ("owner--felucca") then look alike.
-    private static func short(_ id: String) -> String { id.components(separatedBy: "--").last ?? id }
+    private static func short(_ id: String) -> String {
+        let parts = id.components(separatedBy: "--")
+        return parts.count >= 3 ? parts[1] : (parts.last ?? id)   // owner--repo--variant: the repo
+    }
 
     static func isWide(_ id: String) -> Bool { wide.contains(id) || wide.contains(short(id)) }
 
