@@ -254,15 +254,17 @@ struct FirmwareChoiceView: View {
     @Environment(\.dismiss) private var dismiss
     let snapshot: Snapshot
     let firmwares: [Firmware]
+    /// Ids of the not-shared firmwares of which the user has a copy on the phone; nil until looked up (off the main thread).
+    @State private var ownIDs: Set<String>?
 
     var body: some View {
         // installed with this app before this backup was made: a later install says nothing about what was on it then
         let last = library.history.first { $0.success && $0.identityAfter == snapshot.identity && $0.date <= snapshot.date }?.firmwareId
         let _ = catalog.revoked   // the withdrawn state below follows the list
-        let choices = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && ($0.isShared ? ($0.hasMakerDownload || PackageStore.shared.isCached($0)) : PackageStore.shared.ownCopy(for: $0) != nil) }
+        let choices = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && ($0.isShared ? ($0.hasMakerDownload || PackageStore.shared.isCached($0)) : ownIDs?.contains($0.id) == true) }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("\(firmwares.count > 1 ? "Several firmwares" : firmwares.first?.name ?? "A firmware") can report \(snapshot.identity). Choose what was on your FM-1 when you made this backup, and its package, from its maker's release, goes into the backup. The list has only each firmware's newest version.")
+                Text("\(firmwares.count > 1 ? "Several firmwares" : firmwares.first?.name ?? "A firmware") can report \(snapshot.identity). Choose what was on your FM-1 when you made this backup, and its package goes into the backup: from its maker's release, or the copy on this phone. The list has only each firmware's newest version.")
                     .font(.system(size: 14)).foregroundStyle(Theme.textDim)
                 if let said = snapshot.reportedName, !Firmware.saidName(said, among: firmwares, identity: snapshot.identity).isEmpty {
                     Text("It called itself “\(said)”.").font(.system(size: 14, weight: .semibold, design: .rounded))
@@ -274,6 +276,7 @@ struct FirmwareChoiceView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(f.name) \(f.version)").font(.system(size: 15, weight: .semibold, design: .rounded)).lineLimit(1)
                                 Text("by \(f.author)").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textDim).lineLimit(1)
+                                if !f.isShared { Text("Copy on this phone").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint) }
                             }
                             Spacer(minLength: 0)
                         }
@@ -283,7 +286,7 @@ struct FirmwareChoiceView: View {
                 }
                 // firmwares left out above: not shared by their makers, or withdrawn by the list
                 let withdrawn = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason != nil }
-                let notShared = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && !$0.isShared && PackageStore.shared.ownCopy(for: $0) == nil }
+                let notShared = firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && !$0.isShared && ownIDs?.contains($0.id) == false }
                 if !notShared.isEmpty {
                     Text("Not offered for sharing: \(notShared.map(\.name).joined(separator: ", ")). Pick the file from Files instead.")
                         .font(.system(size: 13)).foregroundStyle(Theme.textDim)
@@ -306,12 +309,24 @@ struct FirmwareChoiceView: View {
                             .font(.system(size: 13))
                     }
                 }
+                // not shared: the page only opens in the browser
+                ForEach(firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && !$0.isShared && ownIDs?.contains($0.id) == false }) { f in
+                    if let u = f.makerPage {
+                        Link(destination: u) { Label("\(f.name): open its maker's page", systemImage: "arrow.up.right.square") }
+                            .font(.system(size: 13))
+                    }
+                }
             }
             .padding(16)
         }
         .hubBackground()
         .navigationTitle("Which firmware?")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            // the copies on the phone are looked up once, off the main thread: the body only reads the result
+            let unshared = firmwares.filter { !$0.isShared }
+            ownIDs = await Task.detached { Set(unshared.filter { PackageStore.shared.ownCopy(for: $0) != nil }.map(\.id)) }.value
+        }
     }
 }
 

@@ -1016,7 +1016,12 @@ final class DeviceController {
         }
         // It named itself with a version the list does not have: its maker's release of that very version, on this identity.
         if let f = who?.firmware, who?.exact != true, let v = f.versionSaid(in: reportedName) {
-            if !f.isShared { releaseSkip = .skippedUnshared }
+            if !f.isShared {
+                releaseSkip = .skippedUnshared
+                // the user's own copy of that very version may go into the backup
+                let plain: (String) -> String = { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "v ")) }
+                if plain(v) == plain(f.version), let p = packages.ownCopy(for: f) { return (p, "phone") }
+            }
             if f.isShared {
                 phase = .searching("Checking \(f.name)'s releases on GitHub…")
                 let r = await packages.releasePackage(product: identity, candidates: [f], version: v, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } })
@@ -1094,14 +1099,11 @@ final class DeviceController {
         if let why = f.withdrawnReason { refuse(f, why, kind: .snapshot); return }
         let own = f.isShared ? nil : packages.ownCopy(for: f)
         if !f.isShared, own == nil, let why = blockReason(f) { refuse(f, why, kind: .snapshot); return }
-        guard !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f) || own != nil, catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
+        guard !f.needsOwnInstaller, f.isShared ? (f.hasMakerDownload || packages.isCached(f)) : own != nil, catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
             let pkg: FWSCPackage
-            if let own {
-                phase = .searching("Using the copy on this phone…")
-                pkg = own
-            } else if let kept = packages.cachedPackage(for: f) {
+            if let kept = own ?? packages.cachedPackage(for: f) {
                 phase = .searching("Using the copy on this phone…")
                 pkg = kept
             } else {
