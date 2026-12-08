@@ -353,6 +353,35 @@ final class FirmwareListTests: XCTestCase {
         XCTAssertFalse(PackageStore.shared.isUnsharedRepo("other/repo"))
     }
 
+    func testUnsharedRepositoriesAndHashesCoverEveryDecodedEntry() throws {
+        defer { PackageStore.shared.noteUnshared(repos: [], hashes: []) }
+        let store = CatalogStore()
+        // no "repo" field: the repository is the one of its release page; a bad hash removes it from the list, not from the set
+        let e = #"{"id":"x","name":"X","pkg":"p","product":"FM-1_900","sha256":"nothex","share":false,"release":"https://github.com/Own/Fw/releases/tag/v1"}"#
+        XCTAssertTrue(store.apply(Data(json(firmwares: e).utf8)))
+        XCTAssertTrue(PackageStore.shared.isUnsharedRepo("own/fw"))
+        XCTAssertTrue(PackageStore.shared.isUnsharedHash("NOTHEX"))
+        XCTAssertFalse(PackageStore.shared.isUnsharedHash(FirmwareListTests.hex))
+    }
+
+    func testAnOlderListIsRefusedInTheSameSessionWithoutACacheWrite() throws {
+        UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
+        defer { UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey) }
+        let store = CatalogStore()
+        UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
+        XCTAssertTrue(store.accept(try signed(json(seq: 10)), keys: [pub]))
+        XCTAssertEqual(UserDefaults.standard.integer(forKey: CatalogStore.seqKey), 0, "never written")
+        XCTAssertFalse(store.accept(try signed(json(seq: 9)), keys: [pub]), "older than the one accepted this session")
+        XCTAssertTrue(store.accept(try signed(json(seq: 10)), keys: [pub]))
+    }
+
+    func testTheSharingTextNamesAReleasePageOnlyWhenThereIsOne() throws {
+        let with = try firmware(#","share":false,"release":"https://github.com/o/r/releases/tag/v1""#)
+        let without = try firmware(#","share":false"#)
+        XCTAssertTrue(with.notSharedText.contains("release page"))
+        XCTAssertFalse(without.notSharedText.contains("release page"))
+    }
+
     func testAMalformedEntryIsSkipped() throws {
         let bad = [#"{"id":"n","name":null,"pkg":"p","product":"FM-1_900"}"#, #"{"name":"no id","pkg":"p","product":"FM-1_900"}"#,
                    #"{"id":3,"name":"X","pkg":"p","product":"FM-1_900"}"#, "7", "null"]

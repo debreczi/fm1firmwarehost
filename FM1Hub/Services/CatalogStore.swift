@@ -148,14 +148,14 @@ final class CatalogStore {
     @discardableResult
     func accept(_ file: Data, keys: [String] = ListFile.publicKeys, fresh: Bool = true) -> Bool {
         do {
-            let list = try ListFile.read(file, keys: keys, highestSeq: UserDefaults.standard.integer(forKey: Self.seqKey))
+            let list = try ListFile.read(file, keys: keys, highestSeq: max(UserDefaults.standard.integer(forKey: Self.seqKey), acceptedSeq ?? 0))
             use(list, fresh: fresh, strict: true)
             acceptedSeq = list.seq
             return true
         } catch {
             // a signed list with nothing usable still withdraws what it says to withdraw
             if let why = error as? ListFile.Failure, why == .empty || why == .noneUsable,
-               let list = try? ListFile.read(file, keys: keys, highestSeq: UserDefaults.standard.integer(forKey: Self.seqKey), allowEmpty: true) {
+               let list = try? ListFile.read(file, keys: keys, highestSeq: max(UserDefaults.standard.integer(forKey: Self.seqKey), acceptedSeq ?? 0), allowEmpty: true) {
                 setRevoked(list.revoked ?? [], union: true)   // only adds to what is withdrawn
             }
             if fresh { self.error = (error as? ListFile.Failure)?.text ?? ListFile.Failure.unreadable.text }
@@ -179,7 +179,10 @@ final class CatalogStore {
         firmwares = strict ? cat.usable : cat.listed
         stock = cat.stock
         setRevoked(cat.revoked ?? [], union: !fresh)
-        PackageStore.shared.noteUnshared(repos: firmwares.filter { !$0.share }.compactMap(\.repo))
+        // from every decoded entry, also those the selection removed
+        let unshared = cat.firmwares.filter { !$0.share }
+        PackageStore.shared.noteUnshared(repos: unshared.compactMap { $0.repo ?? Firmware.gitHubRelease($0.release)?.repo },
+                                         hashes: unshared.map(\.sha256))
         updated = cat.updated ?? cat.generated
         PackageStore.shared.noteChips(firmwares, onlyOld: !fresh)   // still the list's word once it carries a newer version
     }

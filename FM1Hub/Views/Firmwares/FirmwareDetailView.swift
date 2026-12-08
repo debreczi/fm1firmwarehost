@@ -56,7 +56,7 @@ struct FirmwareDetailView: View {
                         if let u = firmware.makerPage {
                             Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         }
-                        Text("This firmware is not offered for sharing here. Get it from the maker's release page.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                        Text(firmware.notSharedText).font(.system(size: 12)).foregroundStyle(Theme.textFaint)
                     } else if !firmware.hasMakerDownload, !PackageStore.shared.isCached(firmware) {
                         if let u = firmware.makerPage {
                             Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())

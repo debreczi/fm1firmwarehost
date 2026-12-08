@@ -33,10 +33,20 @@ final class PackageStore {
     private let withdrawnLock = NSLock()
     private var withdrawn: [String: String] = [:]
     private var unsharedRepos: Set<String> = []
+    private var unsharedHashes: Set<String> = []
 
-    /// Repositories with a listed entry that is not offered for sharing: their releases are not searched.
-    func noteUnshared(repos: [String]) {
-        withdrawnLock.lock(); unsharedRepos = Set(repos.map { $0.lowercased() }); withdrawnLock.unlock()
+    /// Repositories and package hashes of listed entries that are not offered for sharing: those repositories'
+    /// releases are not searched, and a package with such a hash is never kept.
+    func noteUnshared(repos: [String], hashes: [String] = []) {
+        withdrawnLock.lock()
+        unsharedRepos = Set(repos.map { $0.lowercased() })
+        unsharedHashes = Set(hashes.map { $0.lowercased() })
+        withdrawnLock.unlock()
+    }
+
+    func isUnsharedHash(_ sha: String) -> Bool {
+        withdrawnLock.lock(); defer { withdrawnLock.unlock() }
+        return unsharedHashes.contains(sha.lowercased())
     }
 
     func isUnsharedRepo(_ repo: String) -> Bool {
@@ -73,7 +83,7 @@ final class PackageStore {
     /// release (`Firmware.makerDownload`). The listed SHA-256 has to match.
     func package(for f: Firmware, onProgress: ((Double) -> Void)? = nil) async throws -> FWSCPackage {
         guard f.share else {
-            throw FM1Error.package("\(f.name) is not offered for sharing here. Get it from the maker's release page.")
+            throw FM1Error.package(f.notSharedText)
         }
         if let why = withdrawnReason(f.sha256) { throw FM1Error.package(why + " Nothing was written.") }
         let url = localURL(for: f)
@@ -359,6 +369,10 @@ final class PackageStore {
                     continue
                 }
                 if p.product == product {
+                    if isUnsharedHash(p.sha256) || withdrawnReason(p.sha256) != nil {
+                        onStatus("A package of \(f.name) is not offered for sharing or was withdrawn: not saved.")
+                        continue   // not kept, so no later lookup can take it for the user's own copy
+                    }
                     if version != nil {
                         ofThatVersion.append(p)
                         continue

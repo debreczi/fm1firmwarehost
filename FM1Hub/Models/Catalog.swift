@@ -174,6 +174,13 @@ struct Firmware: Codable, Identifiable, Hashable {
         return URL(string: "https://github.com/\(r)")
     }
 
+    /// The sentence for an entry that is not offered for sharing; it points to a release page only when the entry has one.
+    var notSharedText: String {
+        var t = "\(name) is not offered for sharing here."
+        if let r = release, let u = URL(string: r), u.scheme == "https" { t += " Get it from the maker's release page." }
+        return t
+    }
+
     /// Where its maker offers it: its own installer, its release, its site or its repository.
     var makerPage: URL? {
         for s in [install, release, site] {

@@ -424,7 +424,7 @@ final class DeviceController {
 
     /// Why this firmware's package may not be installed or saved by the app: its maker does not share it, or the list withdrew it.
     private func blockReason(_ f: Firmware) -> String? {
-        if !f.share { return "\(f.name) is not offered for sharing here. Get it from the maker's release page." }
+        if !f.share { return f.notSharedText }
         return f.withdrawnReason
     }
 
@@ -943,6 +943,9 @@ final class DeviceController {
                 if !catalog.firmwares.contains(where: { $0.sha256 == pkg.sha256 }) { s.version = nil }
             }
             append("package for \(dev.identity.text): \(from)")
+        } else if let w = withdrawnFinding {
+            s.packageNote = w
+            append("no package kept for \(dev.identity.text): withdrawn")
         } else if catalog.firmwares.isEmpty {
             s.packageNote = "The app had no copy of the firmware list when this backup was made, so it could not tell which firmware this is. Choose it once the app has the list, or pick its file."
             append("no list: no package for \(dev.identity.text)")
@@ -954,7 +957,7 @@ final class DeviceController {
                 ?? "Several firmwares can report \(dev.identity.text), and this one did not say which it is. Choose yours and this backup becomes restorable."
             append("\(dev.identity.text) is ambiguous: no package chosen")
         } else {
-            s.packageNote = withdrawnFinding ?? "No package found for \(dev.identity.text) in the firmware list, on this phone or among the makers' GitHub releases, or they could not be reached. Install it once through the app, or pick its .fwsc below, and this backup becomes restorable."
+            s.packageNote = "No package found for \(dev.identity.text) in the firmware list, on this phone or among the makers' GitHub releases, or they could not be reached. Install it once through the app, or pick its .fwsc below, and this backup becomes restorable."
             append("no package found for \(dev.identity.text)")
         }
         finished = true
@@ -968,14 +971,24 @@ final class DeviceController {
     /// M-VAVE's server for official versions. The first hit wins. Returns the package and where it came from.
     private func findPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
         withdrawnFinding = nil
-        guard let found = await lookUpPackage(for: identity, who: who, ambiguous: ambiguous) else { return nil }
+        let withdrawnText = "This firmware was withdrawn from the list, so its package is not saved."
+        guard let found = await lookUpPackage(for: identity, who: who, ambiguous: ambiguous) else {
+            if who?.firmware?.withdrawnReason != nil {   // the named entry itself is withdrawn: its package is never fetched
+                append("This firmware was withdrawn from the list.")
+                withdrawnFinding = withdrawnText
+            }
+            return nil
+        }
         if packages.withdrawnReason(found.0.sha256) != nil {
             append("This firmware was withdrawn from the list.")   // a withdrawn package is never copied into a backup
-            withdrawnFinding = "This firmware was withdrawn from the list, so its package is not saved. Install it from a file only if you got it yourself."
+            withdrawnFinding = withdrawnText
             return nil
         }
         // a package the list does not share is not taken from a release; one already on the phone is the user's own copy
-        if found.1 != "phone", catalog.firmwares.contains(where: { !$0.share && $0.sha256 == found.0.sha256 }) { return nil }
+        if found.1 != "phone", catalog.firmwares.contains(where: { !$0.share && $0.sha256.lowercased() == found.0.sha256.lowercased() }) {
+            append("package not saved: not offered for sharing")
+            return nil
+        }
         return found
     }
 
