@@ -49,6 +49,8 @@ struct FirmwareDetailView: View {
                     if firmware.needsOwnInstaller, let u = firmware.install.flatMap(URL.init) {
                         Link(destination: u) { Label("Install with its own installer", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         Text("This firmware is installed by its maker's own page: the package alone is not all of it.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                    } else if firmware.withdrawnReason != nil {
+                        EmptyView()   // the reason is shown below
                     } else if !firmware.share {
                         if let u = firmware.makerPage {
                             Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
@@ -63,14 +65,14 @@ struct FirmwareDetailView: View {
                         Button { ask() } label: { Label(onDevice ? "Install again" : "Install on the FM-1", systemImage: "bolt.fill") }
                             .buttonStyle(PrimaryButtonStyle(tint: c)).disabled(device.isBusy)
                     }
-                    if firmware.share && (firmware.hasMakerDownload || PackageStore.shared.isCached(firmware)) {
+                    if firmware.share && firmware.withdrawnReason == nil && (firmware.hasMakerDownload || PackageStore.shared.isCached(firmware)) {
                         Button { save() } label: {
                             Label(PackageStore.shared.isCached(firmware) ? "Package saved for offline use" : (saving ? "Saving…" : "Save package for offline use"), systemImage: PackageStore.shared.isCached(firmware) ? "checkmark.circle" : "arrow.down.circle")
                         }
                         .buttonStyle(SecondaryButtonStyle()).disabled(saving || PackageStore.shared.isCached(firmware))
                     }
-                    if catalog.isRevoked(firmware) {
-                        Label("The list marks this package as withdrawn.", systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Theme.warn)
+                    if let why = firmware.withdrawnReason {
+                        Label(why, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Theme.warn)
                     }
                     if !saveMessage.isEmpty { Text(saveMessage).font(.system(size: 12)).foregroundStyle(Theme.textDim) }
                 }

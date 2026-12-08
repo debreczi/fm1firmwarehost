@@ -62,7 +62,7 @@ final class FM1Updater {
     let engine: MIDIEngine
     /// Port names the user said are their FM-1 (a firmware that names its port after itself).
     var chosenPorts: Set<String> = []
-    /// Probe every MIDI port, not only the names the hub knows.
+    /// Probe every MIDI port, not only the names the app knows.
     var probeAll = false
     /// Identities of firmwares built on M-VAVE's own code: they are sent only the plain identity request, as M-VAVE's are.
     var plainOnly: Set<String> = []
@@ -316,7 +316,7 @@ final class FM1Updater {
 
     /// Resume: the device is already in update mode (loader). `expectedProduct` is the identity the package carries
     /// and is always verified against the restarted device. `stockLoader` says whose loader may be resumed: by
-    /// default only the hub's own, because another firmware's loader may lay the image out differently; a package of
+    /// default only the standard one, because another firmware's loader may lay the image out differently; a package of
     /// the official family is written from the official loader, as M-UPGRADE would.
     func resume(image: [UInt8], expectedProduct: String, stockLoader: Bool, beforeWriting: BeforeWriting = { _ in },
                 onStep: @escaping (InstallStep) -> Void) async throws -> ResumeOutcome {

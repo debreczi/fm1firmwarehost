@@ -425,7 +425,7 @@ final class DeviceController {
     /// `consent`: what the user agreed to when the flash chip check asked (`chipVerdict`). It is checked again against
     /// the device itself before anything is written.
     func install(_ f: Firmware, consent: ChipVerdict = .install) {
-        guard !isBusy, f.share else { return }
+        guard !isBusy, f.share, f.withdrawnReason == nil else { return }
         var j = DeviceJob(kind: .install, title: f.name, subtitle: "\(f.version) · by \(f.author)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
             let before = identity?.text
@@ -599,6 +599,8 @@ final class DeviceController {
     /// backup), or the official V15. A file that does not hash to the record is not the pending package and
     /// is never written.
     private func pendingPackage(_ pending: PendingUpdate, firmware f: Firmware?) async throws -> FWSCPackage {
+        if let f = f, !f.share { throw FM1Error.package("\(f.name)'s maker does not allow sharing it. Its release page has it.") }
+        if let why = packages.withdrawnReason(pending.sha256) { throw FM1Error.package(why + " Nothing was written.") }
         if let p = packages.localPackage(product: pending.product, sha256: pending.sha256) { return p }
         if let f = f, f.sha256 == pending.sha256, let p = try? await packages.package(for: f), p.sha256 == pending.sha256 { return p }
         if pending.product == FWSCPackage.stockV15Product, pending.sha256 == FWSCPackage.stockV15SHA256,
@@ -618,6 +620,8 @@ final class DeviceController {
         // Cancel reaches the updater of the moment, and the updater made here starts afresh: one pressed before now, or
         // while the loader is asked for below, is only remembered by the task.
         if Task.isCancelled { throw FM1Error.cancelled }
+        // a package the list withdrew is never written, whichever way it got here (list, backup, resume or file)
+        if let why = packages.withdrawnReason(pkg.sha256) { throw FM1Error.package(why + " Nothing was written.") }
         let up = makeUpdater()
         defer { if let b = up.cameBack { noteFlash(b.flashID, port: b.port, endpoint: b.endpoint, sameUnit: true) } }   // whatever the outcome
         let image = pkg.logicalImage
@@ -1024,7 +1028,7 @@ final class DeviceController {
 
     /// A backup whose identity can't name its firmware, completed with the one the user says it is, from its maker's release.
     func attachFirmware(_ f: Firmware, to snapshot: Snapshot) {
-        guard !isBusy, !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f), catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
+        guard !isBusy, f.share, f.withdrawnReason == nil, !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f), catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
             phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")

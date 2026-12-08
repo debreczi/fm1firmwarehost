@@ -1,5 +1,10 @@
 import Foundation
 
+extension Firmware {
+    /// Why the list withdrew this package, or nil.
+    var withdrawnReason: String? { PackageStore.shared.withdrawnReason(sha256) }
+}
+
 /// Downloads .fwsc packages, checks them (size, SHA-256, identity) and keeps every one in Documents/Packages, so a
 /// firmware that was once on the device can always be put back without the network.
 final class PackageStore {
@@ -13,6 +18,29 @@ final class PackageStore {
     func localURL(for f: Firmware) -> URL { Paths.packages.appendingPathComponent(fileName(for: f)) }
     var stockURL: URL { Paths.packages.appendingPathComponent("FM-1_015-official-V15.fwsc") }
 
+    // MARK: Withdrawn packages
+
+    private let withdrawnLock = NSLock()
+    private var withdrawn: [String: String] = [:]
+
+    /// The list's `revoked` entries, by lowercase SHA-256, with a short reason.
+    func noteWithdrawn(_ items: [Revoked]) {
+        var out: [String: String] = [:]
+        for r in items where !r.sha256.isEmpty { out[r.sha256.lowercased()] = r.reason ?? "" }
+        withdrawnLock.lock(); withdrawn = out; withdrawnLock.unlock()
+    }
+
+    /// Plain words for why this package may not be installed or saved, or nil when the list has not withdrawn it.
+    func withdrawnReason(_ sha256: String) -> String? {
+        withdrawnLock.lock(); defer { withdrawnLock.unlock() }
+        guard let why = withdrawn[sha256.lowercased()] else { return nil }
+        switch why.lowercased() {
+        case "": return "The list marks this package as withdrawn."
+        case "chip": return "The list marks this package as withdrawn: its flash chip label was wrong."
+        default: return "The list marks this package as withdrawn (\(why))."
+        }
+    }
+
     func isCached(_ f: Firmware) -> Bool { FileManager.default.fileExists(atPath: localURL(for: f).path) }
 
     // MARK: The makers
@@ -23,14 +51,15 @@ final class PackageStore {
     /// The package of a listed firmware: from disk when it is there and still matches, else from its maker's GitHub
     /// release (`Firmware.makerDownload`). The listed SHA-256 has to match.
     func package(for f: Firmware, onProgress: ((Double) -> Void)? = nil) async throws -> FWSCPackage {
+        guard f.share else {
+            throw FM1Error.package("\(f.name)'s maker does not allow sharing it. Its release page has it.")
+        }
+        if let why = withdrawnReason(f.sha256) { throw FM1Error.package(why + " Nothing was written.") }
         let url = localURL(for: f)
         if let data = try? Data(contentsOf: url), let p = try? FWSCPackage(data: data), p.sha256 == f.sha256, p.product == f.product {
             return p
         }
         let sources = f.makerDownloads
-        guard f.share else {
-            throw FM1Error.package("\(f.name)'s maker does not allow sharing it. Its release page has it.")
-        }
         guard !sources.isEmpty else {
             throw FM1Error.package("\(f.name)'s package is not on a GitHub release this app can read." + (f.makerPage == nil ? "" : " Its maker's page has it: \(Self.filesHint)"))
         }

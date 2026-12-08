@@ -88,7 +88,7 @@ final class FlashChipTests: XCTestCase {
         return #"{"id":"\#(id)","name":"\#(id)","pkg":"fw/\#(id).fwsc","product":"FM-1_900","sha256":"\#(id)"\#(c)}"#
     }
 
-    /// What the hub said of a package is kept in the app's own storage, by hash: it still counts once the catalogue
+    /// What the list said of a package is kept in the app's own storage, by hash: it still counts once the list
     /// moves on, a later word replaces it, and silence takes back only a claim that it is safe.
     func testTheHubsWordIsKeptByHash() throws {
         let id = "kept-\(UUID().uuidString)"
@@ -98,7 +98,7 @@ final class FlashChipTests: XCTestCase {
         PackageStore.shared.noteChips(try catalogue([entry(id, chip: "new")]))
         XCTAssertEqual(PackageStore.shared.seenChip(id), .new)
         PackageStore.shared.noteChips(try catalogue([entry(id, chip: nil)]))
-        XCTAssertEqual(PackageStore.shared.seenChip(id), .unknown, "the hub no longer says it is safe")
+        XCTAssertEqual(PackageStore.shared.seenChip(id), .unknown, "the list does not say it is safe now")
         let old = "kept-old-\(UUID().uuidString)"
         PackageStore.shared.noteChips(try catalogue([entry(old, chip: "old")]))
         PackageStore.shared.noteChips(try catalogue([entry(old, chip: nil)]))
@@ -106,7 +106,7 @@ final class FlashChipTests: XCTestCase {
         PackageStore.shared.noteChips(try catalogue([entry(old, chip: "both")]))
         XCTAssertEqual(PackageStore.shared.seenChip(old), .old, "nor does a value the app doesn't know")
         PackageStore.shared.noteChips(try catalogue([entry(old, chip: "any")]))
-        XCTAssertEqual(PackageStore.shared.seenChip(old), .any, "the hub's own word does")
+        XCTAssertEqual(PackageStore.shared.seenChip(old), .any, "the list's own word does")
         XCTAssertEqual(PackageStore.shared.seenChip("never-\(UUID().uuidString)"), .unknown)
         XCTAssertFalse(PackageStore.shared.seenStockLoader(id))
         PackageStore.shared.noteChips(try catalogue([entry(id, chip: "any", loader: "mvave")]))

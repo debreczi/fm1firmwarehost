@@ -105,7 +105,7 @@ enum SevenBit {
     }
 }
 
-/// Errors the device layer reports. `code` mirrors the hub's installer codes so the UI can give the same hints.
+/// Errors the device layer reports. `code` mirrors the installer's codes so the UI can give the same hints.
 enum FM1Error: LocalizedError {
     case notFound(String)
     case model(String)

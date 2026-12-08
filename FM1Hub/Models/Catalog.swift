@@ -127,8 +127,13 @@ struct Firmware: Codable, Identifiable, Hashable {
     var usesStockLoader: Bool { loader == "mvave" }
     /// Its picture: `img` resolved against the list's folder, on the list's own host. None without one.
     var imageURL: URL? {
-        guard let img, !img.isEmpty, let u = URL(string: img, relativeTo: ListAPI.listBase)?.absoluteURL,
-              u.scheme == "https", u.host == ListAPI.listBase.host else { return nil }
+        guard let img, !img.isEmpty, !img.hasPrefix("/"), !img.contains(":"), !img.contains("\\"), !img.contains("?"), !img.contains("#") else { return nil }
+        let lower = img.lowercased()
+        guard !lower.contains("%2f"), !lower.contains("%5c"), !lower.contains("%2e") else { return nil }
+        guard !img.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0 == ".." || $0 == "." || $0.isEmpty }) else { return nil }
+        guard let u = URL(string: img, relativeTo: ListAPI.listBase)?.absoluteURL,
+              u.scheme == "https", u.host?.lowercased() == ListAPI.listBase.host, u.port == nil, u.user == nil, u.password == nil,
+              u.path.hasPrefix(ListAPI.listBase.path), u.path.count > ListAPI.listBase.path.count else { return nil }
         return u
     }
 
@@ -193,7 +198,11 @@ struct Firmware: Codable, Identifiable, Hashable {
         return (repo, tag?.isEmpty == true ? nil : tag)
     }
     var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file) }
-    var licenseText: String { lic ?? "GPL-3.0" }
+    /// The licence as listed; none stated when it is missing or "none".
+    var licenseText: String {
+        guard let l = lic?.trimmingCharacters(in: .whitespaces), !l.isEmpty, l.lowercased() != "none" else { return "No licence stated" }
+        return l
+    }
     /// The number after "FM-1_", as text.
     var productDigits: Substring { product.split(separator: "_").last ?? "" }
     var searchText: String { [name, author, what, version, kinds.joined(separator: " "), product].joined(separator: " ").lowercased() }
@@ -284,8 +293,8 @@ struct Revoked: Codable, Hashable {
     let reason: String?
 }
 
-/// The JSON of the signed list. Everything but `firmwares` can be missing.
-struct Catalog: Codable {
+/// The JSON of the signed list. Everything but `firmwares` can be missing; an entry that can't be read is skipped.
+struct Catalog: Decodable {
     let format: Int?
     let seq: Int?
     let generated: String?
@@ -295,6 +304,32 @@ struct Catalog: Codable {
     let firmwares: [Firmware]
     let stock: StockFirmware?
     let revoked: [Revoked]?
+
+    enum CodingKeys: String, CodingKey { case format, seq, generated, licence, credit, updated, firmwares, stock, revoked }
+
+    /// One entry that may fail to decode without failing the list.
+    private struct Lossy: Decodable {
+        let value: Firmware?
+        init(from decoder: Decoder) throws { value = try? Firmware(from: decoder) }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try? c.decodeIfPresent(Int.self, forKey: .format)
+        seq = try? c.decodeIfPresent(Int.self, forKey: .seq)
+        generated = try? c.decodeIfPresent(String.self, forKey: .generated)
+        licence = try? c.decodeIfPresent(String.self, forKey: .licence)
+        credit = try? c.decodeIfPresent(String.self, forKey: .credit)
+        updated = try? c.decodeIfPresent(String.self, forKey: .updated)
+        firmwares = try c.decode([Lossy].self, forKey: .firmwares).compactMap(\.value)
+        stock = try? c.decodeIfPresent(StockFirmware.self, forKey: .stock)
+        revoked = try? c.decodeIfPresent([Revoked].self, forKey: .revoked)
+    }
+
+    /// The entries the app can use: an id, an identity, and a package link or a SHA-256.
+    var listed: [Firmware] {
+        firmwares.filter { !$0.id.isEmpty && !$0.name.isEmpty && !$0.product.isEmpty && (!$0.pkg.isEmpty || !$0.sha256.isEmpty) }
+    }
 }
 
 /// The signed list file: line 1 is the base64 ed25519 signature over everything after the first newline, which is the JSON.
@@ -314,12 +349,15 @@ enum ListFile {
         case unsupportedFormat
         /// a `seq` below the highest accepted
         case older
+        /// signed, but no usable entry in it
+        case empty
 
         var text: String {
             switch self {
             case .malformed, .badSignature, .unreadable: return "The firmware list could not be verified. The app keeps the last good one."
             case .unsupportedFormat: return "The firmware list is in a form this version can't read. The app keeps the last good one."
             case .older: return "The firmware list offered is older than the one in use. The app keeps the one in use."
+            case .empty: return "The firmware list offered is empty. The app keeps the last good one."
             }
         }
     }
@@ -346,6 +384,7 @@ enum ListFile {
         guard let list = try? JSONDecoder().decode(Catalog.self, from: json) else { throw Failure.unreadable }
         guard let seq = list.seq else { throw Failure.unreadable }
         guard seq >= highestSeq else { throw Failure.older }
+        guard !list.listed.isEmpty else { throw Failure.empty }
         return list
     }
 }

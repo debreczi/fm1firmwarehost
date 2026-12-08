@@ -263,7 +263,7 @@ final class LibraryStore {
         save()
     }
 
-    /// Names recovered backups after the catalogue is loaded ("Skiff" instead of "FM-1_720" where the hub knows it).
+    /// Names recovered backups after the list is loaded ("Skiff" rather than "FM-1_720" where the list knows it).
     func nameRecovered(using catalog: CatalogStore) {
         // without a catalogue every name would come out as "another firmware", and stay so
         guard !catalog.firmwares.isEmpty else { return }

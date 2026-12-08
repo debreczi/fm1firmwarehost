@@ -15,7 +15,7 @@ final class SharedIdentityTests: XCTestCase {
             Self.entry("hortator-bt", "Hortator (Bluetooth)", "0.26.0", "FM-1_900", installs: 40),
             Self.entry("sloop", "SLOOP", "2.8.4", "FM-1_900", installs: 10),
             Self.entry("floyd", "SLOOP Floyd FM", "2.4", "FM-1_924"),
-            // as in the hub's catalogue: a range of its own, which Golana's package falls in
+            // as in the list: a range of its own, which Golana's package falls in
             Self.entry("felucca", "Felucca", "1.8.0", "FM-1_918", ident: #"FM-1_91\\d"#),
             Self.entry("golana", "Golana", "2.0", "FM-1_913", ident: #"FM-1_91\\d"#)
         ] + extra
@@ -84,7 +84,7 @@ final class SharedIdentityTests: XCTestCase {
             XCTAssertEqual(w?.firmware?.id, owner, words)
             XCTAssertEqual(w?.exact, true, words)
         }
-        XCTAssertEqual(withSkiff().whoIs("FM-1_714", named: "Skiff 1.4")?.firmware?.id, "matryoshka", "the hub knows only one owner of this number")
+        XCTAssertEqual(withSkiff().whoIs("FM-1_714", named: "Skiff 1.4")?.firmware?.id, "matryoshka", "the list knows only one owner of this number")
     }
 
     func testTheHubsNameAndVersionOnAnotherNumberNameNothing() {
@@ -100,7 +100,7 @@ final class SharedIdentityTests: XCTestCase {
         ])
         XCTAssertTrue(c.identityIsAmbiguous("FM-1_8000014"))
         XCTAssertNil(c.whoIs("FM-1_8000014")?.firmware)
-        XCTAssertFalse(c.identityIsAmbiguous("FM-1_8000601"), "the hub's own version of one of them")
+        XCTAssertFalse(c.identityIsAmbiguous("FM-1_8000601"), "the list's own version of one of them")
         XCTAssertEqual(c.whoIs("FM-1_8000601")?.firmware?.id, "fomni")
     }
 
@@ -147,10 +147,10 @@ final class SharedIdentityTests: XCTestCase {
     func testItsNameWithAnotherVersionNamesItAsAnotherVersion() {
         let w = catalog().whoIs("FM-1_900", named: "SLOOP 2.8.3")
         XCTAssertEqual(w?.firmware?.id, "sloop")
-        XCTAssertEqual(w?.exact, false, "so the hub's 2.8.4 is not taken for it")
+        XCTAssertEqual(w?.exact, false, "so the list's 2.8.4 is not taken for it")
         let floyd = catalog().whoIs("FM-1_924", named: "SLOOP Floyd FM 2.3")
         XCTAssertEqual(floyd?.firmware?.id, "floyd")
-        XCTAssertEqual(floyd?.exact, false, "a firmware alone on its number can still say it is not the hub's version")
+        XCTAssertEqual(floyd?.exact, false, "a firmware alone on its number can still say it is not the list's version")
     }
 
     func testFirmwaresThatKeptFeluccasNameAreNotTakenForAnotherOfTheirNumber() {
@@ -162,7 +162,7 @@ final class SharedIdentityTests: XCTestCase {
         XCTAssertEqual(c.whoIs("FM-1_916", named: said)?.exact, false)
     }
 
-    /// What the hub's real packages say, on the numbers they really report.
+    /// What the list's real packages say, on the numbers they really report.
     func testRealFirmwaresOnASharedNumberAreNotNamedAfterAnother() {
         let c = catalog(extra: [
             Self.entry("waveloop", "WaveLoop FM-1", "1.0.5.2-midi23", "FM-1_910"),
@@ -175,7 +175,7 @@ final class SharedIdentityTests: XCTestCase {
         }
         let dx = c.whoIs("FM-1_940", named: EditorInfo.ownName(of: "FELUCCA sloopDX 4.0 BETA"))
         XCTAssertEqual(dx?.firmware?.id, "sloopdx")
-        XCTAssertEqual(dx?.exact, true, "its release build is the hub's 4.0")
+        XCTAssertEqual(dx?.exact, true, "its release build is the list's 4.0")
         XCTAssertEqual(c.whoIs("FM-1_9010100", named: EditorInfo.ownName(of: "X0X 1.1.0 BETA"))?.exact, true)
     }
 
@@ -193,10 +193,10 @@ final class SharedIdentityTests: XCTestCase {
         let c = catalog(extra: [Self.entry("caravel", "Caravel", "0.7.2", "FM-1_999"), Self.entry("sharer", "Sharer", "v1.2", "FM-1_900")])
         let older = c.whoIs("FM-1_999", named: EditorInfo.ownName(of: "CARAVEL v0.7.1"))
         XCTAssertEqual(older?.firmware?.id, "caravel")
-        XCTAssertEqual(older?.exact, false, "so the hub's 0.7.2 is not taken for it")
+        XCTAssertEqual(older?.exact, false, "so the list's 0.7.2 is not taken for it")
         XCTAssertEqual(older?.firmware?.versionSaid(in: "CARAVEL v0.7.1"), "0.7.1")
         XCTAssertEqual(c.whoIs("FM-1_999", named: "CARAVEL v0.7.2")?.exact, true)
-        XCTAssertEqual(c.whoIs("FM-1_900", named: "SHARER 1.2")?.firmware?.id, "sharer", "the hub can write it either way too")
+        XCTAssertEqual(c.whoIs("FM-1_900", named: "SHARER 1.2")?.firmware?.id, "sharer", "the list can write it either way too")
         XCTAssertEqual(c.whoIs("FM-1_900", named: "SHARER 1.2")?.exact, true)
     }
 
@@ -210,11 +210,11 @@ final class SharedIdentityTests: XCTestCase {
 
         // a dash in the firmware's name is another matter
         let dashed = catalog(extra: [Self.entry("mc1", "MC-1", "1.2.0", "FM-1_900"), Self.entry("minitone", "Mini-Tone", "1.0.5", "FM-1_900")])
-        XCTAssertNil(dashed.whoIs("FM-1_900", named: "MC")?.firmware, "a fork saying only MC is not the hub's MC-1")
+        XCTAssertNil(dashed.whoIs("FM-1_900", named: "MC")?.firmware, "a fork saying only MC is not the list's MC-1")
         XCTAssertNil(dashed.whoIs("FM-1_900", named: "Mini")?.firmware)
         XCTAssertEqual(dashed.whoIs("FM-1_900", named: "MC-1 1.2.0")?.exact, true)
 
-        // the hub can write the version with its v
+        // the list can write the version with its v
         let jiant = catalog(extra: [Self.entry("jiant", "JIANT FM", "V10.9-f46764d", "FM-1_909"), Self.entry("salt", "Salt", "1", "FM-1_909")])
         XCTAssertEqual(jiant.whoIs("FM-1_909", named: "JIANT FM 10.9")?.exact, true)
     }
@@ -238,7 +238,7 @@ final class SharedIdentityTests: XCTestCase {
 
     func testOnlyTheFirmwaresOwnNameAndVersionConfirmAChoice() throws {
         let sloop = try XCTUnwrap(catalog().firmware(id: "sloop"))
-        XCTAssertTrue(sloop.isNamed(by: "SLOOP 2.8.4", identity: "FM-1_900"), "the hub was out of reach when the backup was made")
+        XCTAssertTrue(sloop.isNamed(by: "SLOOP 2.8.4", identity: "FM-1_900"), "the list was out of reach when the backup was made")
         XCTAssertFalse(sloop.isNamed(by: "SLOOP 2.8.3", identity: "FM-1_900"))
         XCTAssertFalse(sloop.isNamed(by: nil, identity: "FM-1_900"))
         XCTAssertFalse(sloop.isNamed(by: "SLOOP 2.8.4", identity: "FM-1_924"))
@@ -297,7 +297,7 @@ final class SharedIdentityTests: XCTestCase {
         XCTAssertEqual(listed.ownInstaller(of: s), "https://example.com/new")
         let packageIsEnoughNow = catalog(extra: [Self.entry("fizz", "FIZZ", "1.0", "FM-1_46001200")])
         XCTAssertNil(packageIsEnoughNow.ownInstaller(of: s))
-        XCTAssertEqual(catalog().ownInstaller(of: s), "https://example.com/old", "the hub has dropped it: the backup still knows")
+        XCTAssertEqual(catalog().ownInstaller(of: s), "https://example.com/old", "the list lacks it: the backup still knows")
     }
 
     func testAPackageWithoutACatalogueIsNamedOnceThereIsOne() throws {
@@ -351,7 +351,7 @@ final class SharedIdentityTests: XCTestCase {
         XCTAssertFalse(c.packageIsUnconfirmed(in: own))
         own.packageExact = false
         own.version = "2.4"
-        XCTAssertFalse(c.packageIsUnconfirmed(in: own), "the hub's other version of a firmware it does know")
+        XCTAssertFalse(c.packageIsUnconfirmed(in: own), "the list's other version of a firmware it does know")
         own.version = nil
         XCTAssertTrue(c.packageIsUnconfirmed(in: own), "found by its number alone")
 
@@ -365,7 +365,7 @@ final class SharedIdentityTests: XCTestCase {
     // MARK: Flash chips
 
     /// The catalogue decides a package's chips only when it says something: a listed package it has gone silent on
-    /// keeps what the hub said of it before, so "the first FM-1s only" is never lost that way.
+    /// keeps what the list said of it before, so "the first FM-1s only" is never lost that way.
     func testASilentCatalogueKeepsTheHubsEarlierWord() {
         let sha = "silent-\(UUID().uuidString)"
         let said = CatalogStore()
@@ -378,7 +378,7 @@ final class SharedIdentityTests: XCTestCase {
         }
     }
 
-    /// A catalogue read from the phone's cache can be older than the hub's last word: it never writes the app's record
+    /// A list read from the phone's cache can be older than the list's last word: it never writes the app's record
     /// of that word, and its "safe" never overrules a later "the first FM-1s only".
     func testAnOlderCachedCatalogueCanNotUndoTheHubsLaterOld() {
         let sha = "stale-\(UUID().uuidString)"
@@ -446,7 +446,7 @@ final class SharedIdentityTests: XCTestCase {
             s.firmwareId = "floyd"
             library.add(s)
             try attach(data, to: s, device: device)
-            XCTAssertNil(library.snapshots.first?.version, "it is not the hub's 2.4: its hash says so")
+            XCTAssertNil(library.snapshots.first?.version, "it is not the list's 2.4: its hash says so")
         }
     }
 
@@ -457,7 +457,7 @@ final class SharedIdentityTests: XCTestCase {
             s.reportedName = "SLOOP Floyd FM 2.3"
             library.add(s)
             try attach(data, to: s, device: device)
-            XCTAssertEqual(library.snapshots.first?.packageExact, false, "the hub says 2.4 and the device said 2.3")
+            XCTAssertEqual(library.snapshots.first?.packageExact, false, "the list says 2.4 and the device said 2.3")
         }
     }
 
@@ -487,7 +487,7 @@ final class SharedIdentityTests: XCTestCase {
         let data = FWSCPackageTests.makePackage(product: "FM-1_900", payload: 1024)
         try withController(catalog()) { device, library in
             var s = aBackup(identity: "FM-1_900")
-            s.notes = "No package found for FM-1_900: not on the hub"
+            s.notes = "No package found for FM-1_900: not in the list"
             library.add(s)
             try attach(data, to: s, device: device)
             XCTAssertEqual(library.snapshots.first?.notes, "")

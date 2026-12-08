@@ -116,8 +116,9 @@ final class FirmwareListTests: XCTestCase {
     private let key = Curve25519.Signing.PrivateKey()
     private var pub: String { key.publicKey.rawRepresentation.base64EncodedString() }
 
-    private func json(format: Int = 1, seq: Int = 5, firmwares: String = "", extra: String = "") -> String {
-        #"{"format":\#(format),"seq":\#(seq),"generated":"2026-12-12T03:15:00Z","licence":"CC BY 4.0","credit":"c","firmwares":[\#(firmwares)]\#(extra)}"#
+    /// `firmwares` defaults to one good entry.
+    private func json(format: Int = 1, seq: Int = 5, firmwares: String? = nil, extra: String = "") -> String {
+        #"{"format":\#(format),"seq":\#(seq),"generated":"2026-12-12T03:15:00Z","licence":"CC BY 4.0","credit":"c","firmwares":[\#(firmwares ?? entry)]\#(extra)}"#
     }
 
     private func signed(_ json: String, with k: Curve25519.Signing.PrivateKey? = nil) throws -> Data {
@@ -203,8 +204,11 @@ final class FirmwareListTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
         defer { UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey) }
         let store = CatalogStore()
-        XCTAssertTrue(store.accept(try signed(json(seq: 10, firmwares: entry)), keys: [pub]))
+        UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)   // after init, which may load a cached list
+        XCTAssertTrue(store.accept(try signed(json(seq: 10)), keys: [pub]))
         XCTAssertEqual(store.firmwares.map(\.id), ["a--b"])
+        XCTAssertEqual(UserDefaults.standard.integer(forKey: CatalogStore.seqKey), 0, "kept only once its file is on the phone")
+        store.rememberSeq()
         XCTAssertEqual(UserDefaults.standard.integer(forKey: CatalogStore.seqKey), 10)
 
         XCTAssertFalse(store.accept(try signed(json(seq: 9)), keys: [pub]), "lower seq")
@@ -216,8 +220,45 @@ final class FirmwareListTests: XCTestCase {
         XCTAssertEqual(store.firmwares.count, 1)
         XCTAssertEqual(UserDefaults.standard.integer(forKey: CatalogStore.seqKey), 10)
 
-        XCTAssertTrue(store.accept(try signed(json(seq: 11)), keys: [pub]))
-        XCTAssertTrue(store.firmwares.isEmpty, "a firmware that is not in the list is not shown")
+        XCTAssertFalse(store.accept(try signed(json(seq: 11, firmwares: "")), keys: [pub]), "signed, but empty")
+        XCTAssertEqual(store.firmwares.count, 1)
+        XCTAssertTrue(store.accept(try signed(json(seq: 11, firmwares: #"{"id":"c--d","name":"D","pkg":"p","product":"FM-1_901","sha256":"cd"}"#)), keys: [pub]))
+        XCTAssertEqual(store.firmwares.map(\.id), ["c--d"], "a firmware that is not in the list is not shown")
+    }
+
+    func testAnEmptyListIsRefused() throws {
+        XCTAssertEqual(failure(try signed(json(firmwares: "")), keys: [pub]), .empty)
+        XCTAssertEqual(failure(try signed(json(firmwares: #"{"id":"x","name":"X","product":"","pkg":"p"}"#)), keys: [pub]), .empty, "no usable entry")
+    }
+
+    func testAMalformedEntryIsSkipped() throws {
+        let bad = [#"{"id":"n","name":null,"pkg":"p","product":"FM-1_900"}"#, #"{"name":"no id","pkg":"p","product":"FM-1_900"}"#,
+                   #"{"id":3,"name":"X","pkg":"p","product":"FM-1_900"}"#, "7", "null"]
+        let list = try ListFile.read(try signed(json(firmwares: (bad + [entry]).joined(separator: ","))), keys: [pub])
+        XCTAssertEqual(list.listed.map(\.id), ["a--b"])
+    }
+
+    func testAWithdrawnPackageIsNotUsable() async throws {
+        defer { PackageStore.shared.noteWithdrawn([]) }
+        PackageStore.shared.noteWithdrawn([Revoked(sha256: "AB", reason: "chip")])
+        let f = try firmware("")
+        XCTAssertNotNil(f.withdrawnReason)
+        XCTAssertTrue(try XCTUnwrap(f.withdrawnReason).contains("flash chip"))
+        do {
+            _ = try await PackageStore.shared.package(for: f)
+            XCTFail("downloaded")
+        } catch FM1Error.package {
+        } catch {
+            XCTFail("\(error)")
+        }
+        PackageStore.shared.noteWithdrawn([])
+        XCTAssertNil(f.withdrawnReason)
+    }
+
+    func testTheLicenceIsAsListed() throws {
+        XCTAssertEqual(try firmware(#","lic":"MIT""#).licenseText, "MIT")
+        XCTAssertEqual(try firmware(#","lic":"none""#).licenseText, "No licence stated")
+        XCTAssertEqual(try firmware("").licenseText, "No licence stated")
     }
 
     func testRevokedPackagesAreDecoded() throws {
@@ -281,6 +322,11 @@ final class FirmwareListTests: XCTestCase {
         XCTAssertNil(try firmware(#","img":"""#).imageURL)
         XCTAssertNil(try firmware(#","img":"https://example.com/x.webp""#).imageURL, "only the list's own host")
         XCTAssertNil(try firmware(#","img":"http://torindrax.com/FM1Hub/list/v1/img/x.webp""#).imageURL, "only over HTTPS")
+        for bad in ["../x.webp", "img/../../x.webp", "/other.png", "//torindrax.com/a.png", "img/a%2F..%2Fb.webp",
+                    "img/./x.webp", "img//x.webp", "https://torindrax.com:8443/FM1Hub/list/v1/img/x.webp", "img/x.webp?a=1", "img/"] {
+            XCTAssertNil(try firmware(#","img":"\#(bad)""#).imageURL, bad)
+        }
+        XCTAssertNotNil(try firmware(#","img":"img/sub/x.webp""#).imageURL)
     }
 
     // MARK: When the list is read

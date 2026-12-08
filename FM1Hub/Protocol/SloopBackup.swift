@@ -49,7 +49,7 @@ struct EditorInfo: Equatable {
 
     /// The firmware's own name: "SLOOP 2.8.4". This protocol's firmwares send it after Felucca's. Felucca itself sends
     /// only its version there ("FELUCCA v1.8.0"), which makes it "Felucca 1.8.0". A release build of many of them adds
-    /// " BETA" to the version the hub knows ("FELUCCA sloopDX 4.0 BETA").
+    /// " BETA" to the version the list has ("FELUCCA sloopDX 4.0 BETA").
     static func ownName(of version: String) -> String {
         let suffix = " BETA"
         let words = plain(version.hasSuffix(suffix) ? String(version.dropLast(suffix.count)) : version)

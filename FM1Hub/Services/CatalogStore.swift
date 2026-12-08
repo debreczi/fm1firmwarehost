@@ -47,14 +47,13 @@ final class CatalogStore {
 
     func firmware(id: String) -> Firmware? { firmwares.first { $0.id == id } }
 
-    /// Is this package listed as revoked?
-    func isRevoked(_ f: Firmware) -> Bool { revoked.contains { $0.sha256.lowercased() == f.sha256.lowercased() } }
-
     /// The signed copy on the phone, verified again. false: there is none, or it fails verification.
     @discardableResult
     func loadCache() -> Bool {
         guard let data = try? Data(contentsOf: Paths.catalogCache) else { return false }
-        return accept(data, fresh: false)
+        guard accept(data, fresh: false) else { return false }
+        rememberSeq()   // the file on the phone is this one
+        return true
     }
 
     /// Unit tests run inside the app: they never read the list.
@@ -87,6 +86,7 @@ final class CatalogStore {
                 error = "The firmware list could not be loaded (HTTP \(http.statusCode))."
             } else if accept(data) {
                 if (try? data.write(to: Paths.catalogCache, options: .atomic)) != nil {
+                    rememberSeq()   // only once the file is safely on the phone: a failed write must not refuse the copy there
                     UserDefaults.standard.set(http.value(forHTTPHeaderField: "ETag"), forKey: Self.etagKey)
                     markFetched()
                 }
@@ -101,14 +101,22 @@ final class CatalogStore {
         UserDefaults.standard.set(fetchedAt, forKey: Self.fetchedAtKey)
     }
 
-    /// Verifies a signed list file and, when it holds, uses it and keeps its `seq`. On failure the list in use stays and,
-    /// for a fresh read, `error` says why. `keys` are base64 raw ed25519 public keys.
+    /// The `seq` of the list last accepted; `rememberSeq` keeps it once its file is on the phone.
+    private(set) var acceptedSeq: Int?
+
+    func rememberSeq() {
+        guard let s = acceptedSeq else { return }
+        UserDefaults.standard.set(max(s, UserDefaults.standard.integer(forKey: Self.seqKey)), forKey: Self.seqKey)
+    }
+
+    /// Verifies a signed list file and, when it holds, uses it. On failure the list in use stays and, for a fresh read,
+    /// `error` says why. `keys` are base64 raw ed25519 public keys.
     @discardableResult
     func accept(_ file: Data, keys: [String] = ListFile.publicKeys, fresh: Bool = true) -> Bool {
         do {
             let list = try ListFile.read(file, keys: keys, highestSeq: UserDefaults.standard.integer(forKey: Self.seqKey))
             use(list, fresh: fresh)
-            if let seq = list.seq { UserDefaults.standard.set(max(seq, UserDefaults.standard.integer(forKey: Self.seqKey)), forKey: Self.seqKey) }
+            acceptedSeq = list.seq
             return true
         } catch {
             if fresh { self.error = (error as? ListFile.Failure)?.text ?? ListFile.Failure.unreadable.text }
@@ -116,21 +124,23 @@ final class CatalogStore {
         }
     }
 
-    /// The list's JSON, already verified (or a test's). `fresh`: the list of now, which the app's record of its word
-    /// follows; a cached copy may be older, so it only ever adds "the first FM-1s only" to that record, which can only
-    /// make the check stricter.
+    #if DEBUG
+    /// Unsigned JSON, for tests only. `fresh`: the list of now, which the app's record of its word follows; a cached
+    /// copy may be older, so it only ever adds "the first FM-1s only" to that record, which can only make the check stricter.
     @discardableResult
     func apply(_ data: Data, fresh: Bool = true) -> Bool {
         guard let cat = try? JSONDecoder().decode(Catalog.self, from: data) else { return false }
         use(cat, fresh: fresh)
         return true
     }
+    #endif
 
     private func use(_ cat: Catalog, fresh: Bool) {
         // an entry with a SHA-256 is enough to install from its maker's release
-        firmwares = cat.firmwares.filter { !$0.product.isEmpty && (!$0.pkg.isEmpty || !$0.sha256.isEmpty) }
+        firmwares = cat.listed
         stock = cat.stock
         revoked = cat.revoked ?? []
+        PackageStore.shared.noteWithdrawn(revoked)
         updated = cat.updated ?? cat.generated
         PackageStore.shared.noteChips(firmwares, onlyOld: !fresh)   // still the list's word once it carries a newer version
     }
