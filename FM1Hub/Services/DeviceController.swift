@@ -1060,7 +1060,8 @@ final class DeviceController {
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
             phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
-            let pkg = try await packages.cachedPackage(for: f) ?? packages.package(for: f)
+            let pkg: FWSCPackage
+            if let kept = packages.cachedPackage(for: f) { pkg = kept } else { pkg = try await packages.package(for: f) }
             if Task.isCancelled { throw FM1Error.cancelled }
             var s = snapshot
             try storePackage(pkg, in: &s, confirmed: f.isNamed(by: snapshot.reportedName, identity: snapshot.identity))
