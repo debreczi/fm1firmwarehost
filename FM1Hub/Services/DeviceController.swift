@@ -368,10 +368,12 @@ final class DeviceController {
     /// a backup's or record's files say, which can be edited, never decides it.
     func chipSupport(sha256: String, product: String) -> ChipSupport {
         guard !sha256.isEmpty else { return .unknown }
-        if let f = catalog.firmwares.first(where: { $0.sha256 == sha256 }), f.chipSupport != .unknown {
+        // entries that carry the same hash: the strictest label counts (old, then unknown, then new, then any)
+        let rank: (ChipSupport) -> Int = { [.old: 3, .unknown: 2, .new: 1, .official: 1][$0] ?? 0 }
+        if let strict = catalog.firmwares.filter({ $0.sha256 == sha256 }).map(\.chipSupport).max(by: { rank($0) < rank($1) }), strict != .unknown {
             // a list read from the phone's cache can be older than the latest one: "the first FM-1s only" stands
-            if f.chipSupport != .old, packages.seenChip(sha256) == .old { return .old }
-            return f.chipSupport
+            if strict != .old, packages.seenChip(sha256) == .old { return .old }
+            return strict
         }
         if packages.isFetchedOfficial(sha256) { return .official }
         return packages.seenChip(sha256)
@@ -562,7 +564,7 @@ final class DeviceController {
     /// `expected`: the record the question was about; if another has taken its place since, nothing is written.
     func resume(consent: ChipVerdict = .install, expected: PendingUpdate? = nil) {
         guard !isBusy, let pending = library.pending else { return }
-        let f = pending.firmwareId.flatMap { catalog.firmware(id: $0) }
+        let f = catalog.firmware(id: pending.firmwareId, sha256: pending.sha256, product: pending.product)
         var j = DeviceJob(kind: .resume, title: "Resume: \(pending.name)", subtitle: pending.version, colour: f.map { Look.colour(for: $0.id) } ?? Color(hex: "#9aa4b2"), imageURL: f?.imageURL)
         start(job: j) { [self] in
             if let e = expected, e.sha256 != pending.sha256 || e.product != pending.product {
@@ -929,7 +931,7 @@ final class DeviceController {
         let found = await findPackage(for: dev.identity.text, who: who, ambiguous: ambiguous)
         if Task.isCancelled { throw FM1Error.cancelled }   // not "no package found", which is what a cancelled search looks like
         if let (pkg, from) = found {
-            try storePackage(pkg, in: &s, confirmed: named && from == "list")
+            try storePackage(pkg, in: &s, confirmed: named && (from == "list" || (from == "phone" && who?.exact == true && pkg.sha256 == who?.firmware?.sha256)))
             if let f = who?.firmware, f.needsOwnInstaller { s.ownInstaller = f.install }
             // its maker's release of the version it named: the right file, unless a fork kept the name, version and number
             if from == DeviceController.namedRelease, let f = who?.firmware {
@@ -1101,12 +1103,14 @@ final class DeviceController {
         guard !isBusy else { return }
         // a package already on the phone may go into the user's own backup even when its maker does not share it
         if let why = f.withdrawnReason { refuse(f, why, kind: .snapshot); return }
-        let own = f.isShared ? nil : packages.ownCopy(for: f)
-        if !f.isShared, own == nil, let why = blockReason(f) { refuse(f, why, kind: .snapshot); return }
-        guard !f.needsOwnInstaller, f.isShared ? (f.hasMakerDownload || packages.isCached(f)) : own != nil, catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
+        guard !f.needsOwnInstaller, !f.isShared || f.hasMakerDownload || packages.isCached(f), catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in
             let pkg: FWSCPackage
+            // the user's own copy is looked up off the main actor
+            let store = packages
+            let own: FWSCPackage? = f.isShared ? nil : await Task.detached { store.ownCopy(for: f) }.value
+            if !f.isShared, own == nil { throw FM1Error.package(blockReason(f) ?? f.notSharedText) }
             if let kept = own ?? packages.cachedPackage(for: f) {
                 phase = .searching("Using the copy on this phone…")
                 pkg = kept

@@ -71,7 +71,7 @@ struct SettingsView: View {
             .confirmationDialog("Delete the downloaded packages?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { PackageStore.shared.clearCache(); device.forgetOfficialAnswer(); cacheSize = PackageStore.shared.cacheSize() }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("Packages inside backups are kept. A firmware that is only in the cache can no longer be restored without the network.") }
+            } message: { Text("Packages inside backups are kept. A firmware that is only in the cache can no longer be restored without the network, and a package that its maker does not offer for download can't be downloaded again.") }
         }
     }
 }

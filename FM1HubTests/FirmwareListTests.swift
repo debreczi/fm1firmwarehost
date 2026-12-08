@@ -413,6 +413,19 @@ final class FirmwareListTests: XCTestCase {
         XCTAssertTrue(shared.makerDownloads.isEmpty)
     }
 
+    func testABackupFindsItsFirmwareByHashWhenTheIdChanged() throws {
+        defer { PackageStore.shared.noteUnshared(repos: [], hashes: []) }
+        let store = CatalogStore(loadingCache: false)
+        func e(_ id: String, _ product: String, _ hash: String) -> String {
+            #"{"id":"\#(id)","name":"\#(id)","pkg":"p","product":"\#(product)","sha256":"\#(hash)"}"#
+        }
+        XCTAssertTrue(store.apply(Data(json(firmwares: e("owner--a", "FM-1_900", FirmwareListTests.hex) + "," + e("owner--b", "FM-1_901", FirmwareListTests.hex2)).utf8)))
+        XCTAssertEqual(store.firmware(id: "felucca", sha256: FirmwareListTests.hex.uppercased(), product: nil)?.id, "owner--a", "by hash")
+        XCTAssertEqual(store.firmware(id: "felucca", sha256: nil, product: "FM-1_901")?.id, "owner--b", "by the only entry of the product")
+        XCTAssertNil(store.firmware(id: "felucca", sha256: nil, product: "FM-1_999"))
+        XCTAssertEqual(store.firmware(id: "owner--b", sha256: FirmwareListTests.hex, product: nil)?.id, "owner--b", "the id first")
+    }
+
     func testEveryRepositoryAnEntryPointsAtIsUnshared() throws {
         defer { PackageStore.shared.noteUnshared(repos: [], hashes: []) }
         let store = CatalogStore(loadingCache: false)

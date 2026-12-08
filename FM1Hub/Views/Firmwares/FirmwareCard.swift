@@ -45,7 +45,7 @@ struct FirmwareCard: View {
             NavigationLink(value: firmware) {
                 VStack(alignment: .leading, spacing: 10) {
                     ZStack(alignment: .topTrailing) {
-                        HubImage(url: firmware.imageURL, tint: c, wide: Look.wide.contains(firmware.id))
+                        HubImage(url: shared ? firmware.imageURL : nil, tint: c, wide: Look.wide.contains(firmware.id))
                             .frame(height: Look.wide.contains(firmware.id) ? 150 : 120).frame(maxWidth: .infinity).clipped()
                         HStack(spacing: 6) {
                             if onDevice { Chip(text: "on your FM-1", icon: "checkmark", tint: Theme.ok, filled: true) }
@@ -66,7 +66,7 @@ struct FirmwareCard: View {
                             if let h = firmware.hid, !h.kinds.isEmpty { Chip(text: "USB \(h.kinds.joined(separator: "/"))", icon: "keyboard", tint: Theme.warn) }
                             ChipSupportChip(support: device.chipSupport(sha256: firmware.sha256, product: firmware.product))
                         }
-                        Text(firmware.what).font(.system(size: 14)).foregroundStyle(.white.opacity(0.82)).lineLimit(3).multilineTextAlignment(.leading)
+                        if shared { Text(firmware.what).font(.system(size: 14)).foregroundStyle(.white.opacity(0.82)).lineLimit(3).multilineTextAlignment(.leading) }
                         HStack(spacing: 10) {
                             if let s = firmware.stars { Label(s.formatted(), systemImage: "star") }
                             if let d = firmware.date { Label(d.dayText, systemImage: "calendar") }

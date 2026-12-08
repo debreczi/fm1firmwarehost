@@ -56,6 +56,18 @@ final class CatalogStore {
 
     func firmware(id: String) -> Firmware? { firmwares.first { $0.id == id } }
 
+    /// The entry a stored id names; when the list no longer has that id (ids changed), the one whose package has the
+    /// same SHA-256, then the only one with the same product.
+    func firmware(id: String?, sha256: String?, product: String?) -> Firmware? {
+        if let id, let f = firmware(id: id) { return f }
+        if let sha = sha256?.lowercased(), !sha.isEmpty, let f = firmwares.first(where: { $0.sha256.lowercased() == sha }) { return f }
+        if let p = product, !p.isEmpty {
+            let same = firmwares.filter { $0.product == p }
+            if same.count == 1 { return same[0] }
+        }
+        return nil
+    }
+
     /// The signed copy on the phone, verified again. false: there is none, or it fails verification.
     @discardableResult
     func loadCache() -> Bool {
@@ -219,7 +231,7 @@ final class CatalogStore {
     /// The page that puts a backup's firmware back, when its package alone can't. What the list says now counts; what the
     /// backup remembers is for when the list lacks the firmware or is gone.
     func ownInstaller(of s: Snapshot) -> String? {
-        guard let f = s.firmwareId.flatMap({ firmware(id: $0) }) else { return s.ownInstaller }
+        guard s.firmwareId != nil, let f = firmware(id: s.firmwareId, sha256: s.packageSHA256, product: s.product) else { return s.ownInstaller }
         return f.needsOwnInstaller ? f.install : nil
     }
 

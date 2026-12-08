@@ -63,7 +63,7 @@ struct SnapshotCard: View {
         let c = snapshot.firmwareId.map { Look.colour(for: $0) } ?? Theme.accent
         HStack(spacing: 14) {
             if let id = snapshot.firmwareId {
-                HubImage(url: catalog.firmware(id: id)?.imageURL, tint: c).frame(width: 72, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                HubImage(url: catalog.firmware(id: id, sha256: snapshot.packageSHA256, product: snapshot.product)?.imageURL, tint: c).frame(width: 72, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(c.opacity(0.15)).frame(width: 72, height: 56)
@@ -131,7 +131,7 @@ struct SnapshotDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let id = snapshot.firmwareId {
-                    HubImage(url: catalog.firmware(id: id)?.imageURL, tint: c, wide: Look.wide.contains(id)).frame(height: 160).frame(maxWidth: .infinity).clipped()
+                    HubImage(url: catalog.firmware(id: id, sha256: snapshot.packageSHA256, product: snapshot.product)?.imageURL, tint: c, wide: Look.wide.contains(id)).frame(height: 160).frame(maxWidth: .infinity).clipped()
                         .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                 }
                 VStack(alignment: .leading, spacing: 6) {

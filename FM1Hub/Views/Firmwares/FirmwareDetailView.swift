@@ -18,7 +18,7 @@ struct FirmwareDetailView: View {
         let onDevice = device.isRunning(firmware)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HubImage(url: firmware.imageURL, tint: c, wide: Look.wide.contains(firmware.id))
+                HubImage(url: shared ? firmware.imageURL : nil, tint: c, wide: Look.wide.contains(firmware.id))
                     .frame(height: 200).frame(maxWidth: .infinity).clipped()
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                     .overlay(alignment: .bottomLeading) {
@@ -39,7 +39,7 @@ struct FirmwareDetailView: View {
                         ForEach(firmware.allKinds, id: \.self) { k in Chip(text: Kinds.label(k), icon: Kinds.icon(k), tint: k == "vintage" ? Theme.warm : c) }
                         Chip(text: firmware.licenseText, tint: .white)
                     }
-                    Text(firmware.what).font(.system(size: 16)).foregroundStyle(.white.opacity(0.88)).padding(.top, 4)
+                    if shared { Text(firmware.what).font(.system(size: 16)).foregroundStyle(.white.opacity(0.88)).padding(.top, 4) }
                     if let h = firmware.hid, !h.kinds.isEmpty {
                         Label("Contains a USB \(h.kinds.joined(separator: " and ")) interface: plugged into a computer, it can type or move the pointer like one. Common for macro pads, worth knowing.", systemImage: "keyboard")
                             .font(.system(size: 13)).foregroundStyle(Theme.warn).padding(10)

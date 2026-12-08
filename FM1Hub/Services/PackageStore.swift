@@ -77,7 +77,26 @@ final class PackageStore {
         }
     }
 
-    func isCached(_ f: Firmware) -> Bool { FileManager.default.fileExists(atPath: localURL(for: f).path) }
+    /// Saved for this firmware: under its name, or a file with its hash (from before the list's ids changed).
+    func isCached(_ f: Firmware) -> Bool {
+        FileManager.default.fileExists(atPath: localURL(for: f).path) || cachedHashes().contains(f.sha256.lowercased())
+    }
+
+    private var hashMemo: Set<String>?
+
+    /// The SHA-256 of every package file in the cache, worked out once and again after the cache changes.
+    private func cachedHashes() -> Set<String> {
+        withdrawnLock.lock(); let memo = hashMemo; withdrawnLock.unlock()
+        if let memo { return memo }
+        var out = Set<String>()
+        for u in cachedFiles() {
+            if let d = try? Data(contentsOf: u), d.count <= PackageStore.maxPackageBytes { out.insert(FWSCPackage.sha256Hex(d).lowercased()) }
+        }
+        withdrawnLock.lock(); hashMemo = out; withdrawnLock.unlock()
+        return out
+    }
+
+    private func cacheChanged() { withdrawnLock.lock(); hashMemo = nil; withdrawnLock.unlock() }
 
     // MARK: The makers
 
@@ -95,6 +114,8 @@ final class PackageStore {
         if let data = try? Data(contentsOf: url), let p = try? FWSCPackage(data: data), p.sha256 == f.sha256, p.product == f.product {
             return p
         }
+        // a file saved under an older id, or kept from a picked file: the hash vouches for it
+        if let p = localPackage(product: f.product, sha256: f.sha256) { return p }
         let sources = f.makerDownloads
         guard !sources.isEmpty else {
             throw FM1Error.package("\(f.name)'s package is not on a GitHub release this app can read." + (f.makerPage == nil ? "" : " Its maker's page has it: \(Self.filesHint)"))
@@ -122,6 +143,7 @@ final class PackageStore {
                 guard p.sha256 == f.sha256 else { problem = "The package on \(f.name)'s release does not match the list (SHA-256). Nothing was written."; changed = true; continue }
                 guard p.product == f.product else { problem = "The package identity is \(p.product), the list says \(f.product). Nothing was written."; changed = true; continue }
                 try? data.write(to: url, options: .atomic)
+                cacheChanged()
                 return p
             } catch FM1Error.cancelled {
                 throw FM1Error.cancelled
@@ -285,6 +307,7 @@ final class PackageStore {
         if let there = try? Data(contentsOf: url), FWSCPackage.sha256Hex(there) == p.sha256 { return url }
         do {
             try Data(p.bytes).write(to: url, options: .atomic)
+            cacheChanged()
         } catch {
             throw FM1Error.package("The package could not be stored on the phone (\(error.localizedDescription)). Free some space and try again.")
         }
@@ -496,6 +519,7 @@ final class PackageStore {
 
     func clearCache() {
         for u in cachedFiles() { try? FileManager.default.removeItem(at: u) }
+        cacheChanged()
         // that answer's file is gone with them: the next check must not be skipped
         UserDefaults.standard.removeObject(forKey: Self.officialCheckedAtKey)
         UserDefaults.standard.removeObject(forKey: Self.officialCheckedProductKey)
