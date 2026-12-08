@@ -32,7 +32,8 @@ final class CatalogStore {
     /// The withdrawn packages (JSON), kept so they stay withdrawn after a relaunch.
     static let revokedKey = "catalogRevoked"
 
-    init() {
+    /// `loadingCache: false`: do not read the copy on the phone (tests that need a clean store).
+    init(loadingCache: Bool = true) {
         fetchedAt = UserDefaults.standard.object(forKey: Self.fetchedAtKey) as? Date
         if let saved = UserDefaults.standard.data(forKey: Self.revokedKey), let items = try? JSONDecoder().decode([Revoked].self, from: saved) {
             revoked = items
@@ -45,7 +46,7 @@ final class CatalogStore {
         let support = Paths.catalogCache.deletingLastPathComponent()
         try? FileManager.default.removeItem(at: support.appendingPathComponent("catalog.json"))
         try? FileManager.default.removeItem(at: Paths.caches.appendingPathComponent("catalog.json"))
-        if !loadCache(), fetchedAt != nil {
+        if loadingCache, !loadCache(), fetchedAt != nil {
             // the copy is gone from the phone or fails verification: read again at once
             fetchedAt = nil
             UserDefaults.standard.removeObject(forKey: Self.fetchedAtKey)
@@ -181,7 +182,7 @@ final class CatalogStore {
         setRevoked(cat.revoked ?? [], union: !fresh)
         // from every decoded entry, also those the selection removed
         let unshared = cat.firmwares.filter { !$0.share }
-        PackageStore.shared.noteUnshared(repos: unshared.compactMap { $0.repo ?? Firmware.gitHubRelease($0.release)?.repo },
+        PackageStore.shared.noteUnshared(repos: unshared.flatMap(\.repoNames),
                                          hashes: unshared.map(\.sha256))
         updated = cat.updated ?? cat.generated
         PackageStore.shared.noteChips(firmwares, onlyOld: !fresh)   // still the list's word once it carries a newer version

@@ -971,9 +971,11 @@ final class DeviceController {
     /// M-VAVE's server for official versions. The first hit wins. Returns the package and where it came from.
     private func findPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
         withdrawnFinding = nil
+        packages.noteSkippedWithdrawn(false)
         let withdrawnText = "This firmware was withdrawn from the list, so its package is not saved."
         guard let found = await lookUpPackage(for: identity, who: who, ambiguous: ambiguous) else {
-            if who?.firmware?.withdrawnReason != nil {   // the named entry itself is withdrawn: its package is never fetched
+            // the named entry itself is withdrawn (its package is never fetched), or a release's package was passed over as withdrawn
+            if packages.didSkipWithdrawn || (who?.firmware?.withdrawnReason != nil && who?.firmware?.product == identity) {
                 append("This firmware was withdrawn from the list.")
                 withdrawnFinding = withdrawnText
             }

@@ -367,19 +367,32 @@ final class FirmwareListTests: XCTestCase {
     func testAnOlderListIsRefusedInTheSameSessionWithoutACacheWrite() throws {
         UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
         defer { UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey) }
-        let store = CatalogStore()
-        UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
+        let store = CatalogStore(loadingCache: false)   // a cached list on this machine cannot set the seq
         XCTAssertTrue(store.accept(try signed(json(seq: 10)), keys: [pub]))
         XCTAssertEqual(UserDefaults.standard.integer(forKey: CatalogStore.seqKey), 0, "never written")
         XCTAssertFalse(store.accept(try signed(json(seq: 9)), keys: [pub]), "older than the one accepted this session")
         XCTAssertTrue(store.accept(try signed(json(seq: 10)), keys: [pub]))
     }
 
-    func testTheSharingTextNamesAReleasePageOnlyWhenThereIsOne() throws {
+    func testTheSharingTextNamesTheLinkTheViewShows() throws {
         let with = try firmware(#","share":false,"release":"https://github.com/o/r/releases/tag/v1""#)
+        let installer = try firmware(#","share":false,"install":"https://example.com/i","release":"https://github.com/o/r/releases/tag/v1""#)
         let without = try firmware(#","share":false"#)
-        XCTAssertTrue(with.notSharedText.contains("release page"))
-        XCTAssertFalse(without.notSharedText.contains("release page"))
+        XCTAssertNotNil(with.makerPage)
+        XCTAssertTrue(with.notSharedText.contains("maker's page"))
+        XCTAssertTrue(installer.notSharedText.contains("maker's page"))
+        XCTAssertNil(without.makerPage)
+        XCTAssertFalse(without.notSharedText.contains("maker's page"))
+    }
+
+    func testEveryRepositoryAnEntryPointsAtIsUnshared() throws {
+        defer { PackageStore.shared.noteUnshared(repos: [], hashes: []) }
+        let store = CatalogStore(loadingCache: false)
+        let fork = #"{"id":"a","name":"A","pkg":"p","product":"FM-1_900","sha256":"\#(FirmwareListTests.hex)","share":false,"repo":"Some/Fork","release":"https://github.com/Orig/Repo/releases/tag/v1"}"#
+        let onlyPkg = #"{"id":"b","name":"B","pkg":"https://github.com/Third/Pkg/releases/download/v2/x.fwsc","product":"FM-1_901","sha256":"\#(FirmwareListTests.hex2)","share":false}"#
+        XCTAssertTrue(store.apply(Data(json(firmwares: fork + "," + onlyPkg).utf8)))
+        for r in ["some/fork", "ORIG/repo", "third/pkg"] { XCTAssertTrue(PackageStore.shared.isUnsharedRepo(r), r) }
+        XCTAssertFalse(PackageStore.shared.isUnsharedRepo("other/repo"))
     }
 
     func testAMalformedEntryIsSkipped() throws {

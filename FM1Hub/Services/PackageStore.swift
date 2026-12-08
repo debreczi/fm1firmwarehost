@@ -44,6 +44,18 @@ final class PackageStore {
         withdrawnLock.unlock()
     }
 
+    private var skippedWithdrawn = false
+
+    /// Whether `releasePackage` passed over a withdrawn package since the flag was last cleared.
+    func noteSkippedWithdrawn(_ on: Bool) {
+        withdrawnLock.lock(); skippedWithdrawn = on; withdrawnLock.unlock()
+    }
+
+    var didSkipWithdrawn: Bool {
+        withdrawnLock.lock(); defer { withdrawnLock.unlock() }
+        return skippedWithdrawn
+    }
+
     func isUnsharedHash(_ sha: String) -> Bool {
         withdrawnLock.lock(); defer { withdrawnLock.unlock() }
         return unsharedHashes.contains(sha.lowercased())
@@ -369,8 +381,12 @@ final class PackageStore {
                     continue
                 }
                 if p.product == product {
-                    if isUnsharedHash(p.sha256) || withdrawnReason(p.sha256) != nil {
-                        onStatus("A package of \(f.name) is not offered for sharing or was withdrawn: not saved.")
+                    let withdrawnBuild = withdrawnReason(p.sha256) != nil
+                    if withdrawnBuild || isUnsharedHash(p.sha256) {
+                        onStatus(withdrawnBuild ? "A package of \(f.name) was withdrawn from the list: not saved."
+                                                : "A package of \(f.name) is not offered for sharing: not saved.")
+                        if withdrawnBuild { noteSkippedWithdrawn(true) }
+                        sawAll = false   // a build not taken may be another of that version
                         continue   // not kept, so no later lookup can take it for the user's own copy
                     }
                     if version != nil {

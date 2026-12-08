@@ -174,11 +174,24 @@ struct Firmware: Codable, Identifiable, Hashable {
         return URL(string: "https://github.com/\(r)")
     }
 
-    /// The sentence for an entry that is not offered for sharing; it points to a release page only when the entry has one.
+    /// The sentence for an entry that is not offered for sharing; it points to the maker's page only when `makerPage` (the link the view shows) exists.
     var notSharedText: String {
         var t = "\(name) is not offered for sharing here."
-        if let r = release, let u = URL(string: r), u.scheme == "https" { t += " Get it from the maker's release page." }
+        if makerPage != nil { t += " Get it from the maker's page." }
         return t
+    }
+
+    /// Every GitHub repository this entry points at: `repo`, its release page, and a GitHub download link in `pkg`.
+    var repoNames: [String] {
+        var out: [String] = []
+        if let r = repo, Firmware.isRepoName(r) { out.append(r) }
+        if let r = Firmware.gitHubRelease(release)?.repo { out.append(r) }
+        if let u = URL(string: pkg), u.scheme == "https", u.host?.lowercased() == "github.com",
+           u.pathComponents.count >= 5, u.pathComponents[3] == "releases", u.pathComponents[4] == "download" {
+            let r = u.pathComponents[1] + "/" + u.pathComponents[2]
+            if Firmware.isRepoName(r) { out.append(r) }
+        }
+        return out
     }
 
     /// Where its maker offers it: its own installer, its release, its site or its repository.
