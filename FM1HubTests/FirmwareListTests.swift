@@ -367,6 +367,7 @@ final class FirmwareListTests: XCTestCase {
     func testAnOlderListIsRefusedInTheSameSessionWithoutACacheWrite() throws {
         UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
         defer { UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey) }
+        defer { PackageStore.shared.noteUnshared(repos: [], hashes: []); PackageStore.shared.noteWithdrawn([]) }
         let store = CatalogStore(loadingCache: false)   // a cached list on this machine cannot set the seq
         XCTAssertTrue(store.accept(try signed(json(seq: 10)), keys: [pub]))
         XCTAssertEqual(UserDefaults.standard.integer(forKey: CatalogStore.seqKey), 0, "never written")
@@ -374,15 +375,10 @@ final class FirmwareListTests: XCTestCase {
         XCTAssertTrue(store.accept(try signed(json(seq: 10)), keys: [pub]))
     }
 
-    func testTheSharingTextNamesTheLinkTheViewShows() throws {
-        let with = try firmware(#","share":false,"release":"https://github.com/o/r/releases/tag/v1""#)
-        let installer = try firmware(#","share":false,"install":"https://example.com/i","release":"https://github.com/o/r/releases/tag/v1""#)
-        let without = try firmware(#","share":false"#)
-        XCTAssertNotNil(with.makerPage)
-        XCTAssertTrue(with.notSharedText.contains("maker's page"))
-        XCTAssertTrue(installer.notSharedText.contains("maker's page"))
-        XCTAssertNil(without.makerPage)
-        XCTAssertFalse(without.notSharedText.contains("maker's page"))
+    func testTheSharingTextPointsNowhere() throws {
+        let f = try firmware(#","share":false,"release":"https://github.com/o/r/releases/tag/v1""#)
+        XCTAssertTrue(f.notSharedText.contains("not offered for sharing"))
+        XCTAssertFalse(f.notSharedText.contains("maker"), "an error text has no link beside it")
     }
 
     func testEveryRepositoryAnEntryPointsAtIsUnshared() throws {

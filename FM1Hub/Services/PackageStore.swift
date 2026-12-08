@@ -44,18 +44,6 @@ final class PackageStore {
         withdrawnLock.unlock()
     }
 
-    private var skippedWithdrawn = false
-
-    /// Whether `releasePackage` passed over a withdrawn package since the flag was last cleared.
-    func noteSkippedWithdrawn(_ on: Bool) {
-        withdrawnLock.lock(); skippedWithdrawn = on; withdrawnLock.unlock()
-    }
-
-    var didSkipWithdrawn: Bool {
-        withdrawnLock.lock(); defer { withdrawnLock.unlock() }
-        return skippedWithdrawn
-    }
-
     func isUnsharedHash(_ sha: String) -> Bool {
         withdrawnLock.lock(); defer { withdrawnLock.unlock() }
         return unsharedHashes.contains(sha.lowercased())
@@ -350,7 +338,8 @@ final class PackageStore {
     /// The release package that reports `product`, among the latest releases of the candidates' repositories; with
     /// `version`, only that version, further back, and only if there is one build of it. `onStatus` names what is being
     /// tried, for the progress sheet.
-    func releasePackage(product: String, candidates: [Firmware], version: String? = nil, onStatus: @escaping (String) -> Void) async -> FWSCPackage? {
+    func releasePackage(product: String, candidates: [Firmware], version: String? = nil, onStatus: @escaping (String) -> Void) async -> ReleaseSearch {
+        var skip = ReleaseSearch.none
         for f in candidates {
             guard f.share, let repo = f.repo, Firmware.isRepoName(repo), !isUnsharedRepo(repo) else { continue }   // never fetch what is not shared
             onStatus("Checking \(f.name)'s releases on GitHub…")
@@ -385,7 +374,7 @@ final class PackageStore {
                     if withdrawnBuild || isUnsharedHash(p.sha256) {
                         onStatus(withdrawnBuild ? "A package of \(f.name) was withdrawn from the list: not saved."
                                                 : "A package of \(f.name) is not offered for sharing: not saved.")
-                        if withdrawnBuild { noteSkippedWithdrawn(true) }
+                        if withdrawnBuild { skip = .skippedWithdrawn } else if skip == .none { skip = .skippedUnshared }
                         sawAll = false   // a build not taken may be another of that version
                         continue   // not kept, so no later lookup can take it for the user's own copy
                     }
@@ -394,15 +383,29 @@ final class PackageStore {
                         continue
                     }
                     try? keep(p)
-                    return p
+                    return .found(p)
                 }
             }
             if sawAll, let p = PackageStore.theOnlyBuild(of: ofThatVersion) {
                 try? keep(p)
-                return p
+                return .found(p)
             }
         }
-        return nil
+        return skip
+    }
+
+    /// What a search of the makers' releases came to. A skip says a package with the identity was passed over.
+    enum ReleaseSearch: Equatable {
+        case found(FWSCPackage)
+        case skippedWithdrawn, skippedUnshared, none
+
+        static func == (a: ReleaseSearch, b: ReleaseSearch) -> Bool {
+            switch (a, b) {
+            case (.found(let x), .found(let y)): return x.sha256 == y.sha256
+            case (.skippedWithdrawn, .skippedWithdrawn), (.skippedUnshared, .skippedUnshared), (.none, .none): return true
+            default: return false
+            }
+        }
     }
 
     // MARK: Plumbing

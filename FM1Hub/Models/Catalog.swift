@@ -174,12 +174,8 @@ struct Firmware: Codable, Identifiable, Hashable {
         return URL(string: "https://github.com/\(r)")
     }
 
-    /// The sentence for an entry that is not offered for sharing; it points to the maker's page only when `makerPage` (the link the view shows) exists.
-    var notSharedText: String {
-        var t = "\(name) is not offered for sharing here."
-        if makerPage != nil { t += " Get it from the maker's page." }
-        return t
-    }
+    /// The sentence for an entry that is not offered for sharing. The detail view shows the maker's link beside it.
+    var notSharedText: String { "\(name) is not offered for sharing here." }
 
     /// Every GitHub repository this entry points at: `repo`, its release page, and a GitHub download link in `pkg`.
     var repoNames: [String] {

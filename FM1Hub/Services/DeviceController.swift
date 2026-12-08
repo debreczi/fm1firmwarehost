@@ -971,13 +971,18 @@ final class DeviceController {
     /// M-VAVE's server for official versions. The first hit wins. Returns the package and where it came from.
     private func findPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
         withdrawnFinding = nil
-        packages.noteSkippedWithdrawn(false)
+        releaseSkip = .none
         let withdrawnText = "This firmware was withdrawn from the list, so its package is not saved."
         guard let found = await lookUpPackage(for: identity, who: who, ambiguous: ambiguous) else {
-            // the named entry itself is withdrawn (its package is never fetched), or a release's package was passed over as withdrawn
-            if packages.didSkipWithdrawn || (who?.firmware?.withdrawnReason != nil && who?.firmware?.product == identity) {
-                append("This firmware was withdrawn from the list.")
-                withdrawnFinding = withdrawnText
+            // only for the user's own firmware: a package of a sibling that shares the identity says nothing about it
+            if let f = who?.firmware, f.product == identity {
+                if f.withdrawnReason != nil || releaseSkip == .skippedWithdrawn {   // its entry, or a release's package of it, is withdrawn
+                    append("This firmware was withdrawn from the list.")
+                    withdrawnFinding = withdrawnText
+                } else if releaseSkip == .skippedUnshared {
+                    append("package not saved: not offered for sharing")
+                    withdrawnFinding = "This firmware isn't offered for download, so its package is not saved."
+                }
             }
             return nil
         }
@@ -996,6 +1001,8 @@ final class DeviceController {
 
     /// Set when the last package lookup found a withdrawn package; the backup says so.
     private var withdrawnFinding: String?
+    /// What the last search of the makers' releases passed over.
+    private var releaseSkip = PackageStore.ReleaseSearch.none
 
     private func lookUpPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
         if let f = who?.firmware, who?.exact == true, f.product == identity {
@@ -1005,8 +1012,10 @@ final class DeviceController {
         // It named itself with a version the list does not have: its maker's release of that very version, on this identity.
         if let f = who?.firmware, who?.exact != true, let v = f.versionSaid(in: reportedName) {
             phase = .searching("Checking \(f.name)'s releases on GitHub…")
-            if f.share, let p = await packages.releasePackage(product: identity, candidates: [f], version: v, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } }) {
-                return (p, DeviceController.namedRelease)
+            if f.share {
+                let r = await packages.releasePackage(product: identity, candidates: [f], version: v, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } })
+                if case .found(let p) = r { return (p, DeviceController.namedRelease) }
+                releaseSkip = r
             }
             // alone on this number: the listed version rather than none, and the backup says it may not be that version
             if !ambiguous, f.product == identity, let p = try? await packages.package(for: f) { return (p, "list") }
@@ -1027,9 +1036,9 @@ final class DeviceController {
         let candidates = (who?.firmware.map { [$0] } ?? catalog.familyCandidates(for: identity)).filter(\.share)
         if !candidates.isEmpty {
             phase = .searching("Checking the makers' releases on GitHub…")
-            if let p = await packages.releasePackage(product: identity, candidates: candidates, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } }) {
-                return (p, "GitHub release")
-            }
+            let r = await packages.releasePackage(product: identity, candidates: candidates, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } })
+            if case .found(let p) = r { return (p, "GitHub release") }
+            releaseSkip = r
         }
         return nil
     }
