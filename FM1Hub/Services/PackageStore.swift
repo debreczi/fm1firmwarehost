@@ -341,7 +341,7 @@ final class PackageStore {
     func releasePackage(product: String, candidates: [Firmware], version: String? = nil, onStatus: @escaping (String) -> Void) async -> ReleaseSearch {
         var skip = ReleaseSearch.none
         for f in candidates {
-            guard f.share, let repo = f.repo, Firmware.isRepoName(repo), !isUnsharedRepo(repo) else { continue }   // never fetch what is not shared
+            guard f.isShared, let repo = f.repo, Firmware.isRepoName(repo), !isUnsharedRepo(repo) else { continue }   // never fetch what is not shared
             onStatus("Checking \(f.name)'s releases on GitHub…")
             guard let listURL = ListAPI.releases(repo: repo, count: version == nil ? 4 : 30) else { continue }
             var req = URLRequest(url: listURL)

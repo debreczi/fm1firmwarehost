@@ -992,7 +992,7 @@ final class DeviceController {
             return nil
         }
         // a package the list does not share is not taken from a release; one already on the phone is the user's own copy
-        if found.1 != "phone", catalog.firmwares.contains(where: { !$0.share && $0.sha256.lowercased() == found.0.sha256.lowercased() }) {
+        if found.1 != "phone", packages.isUnsharedHash(found.0.sha256) {
             append("package not saved: not offered for sharing")
             return nil
         }
@@ -1006,9 +1006,12 @@ final class DeviceController {
 
     private func lookUpPackage(for identity: String, who: WhoIs?, ambiguous: Bool) async -> (FWSCPackage, String)? {
         if let f = who?.firmware, who?.exact == true, f.product == identity {
+            // not shared: only the user's own copy on the phone (kept, picked or from an older backup) may go into the backup
+            if !f.isShared {
+                phase = .searching("Looking on this phone…")
+                return (packages.cachedPackage(for: f) ?? packages.localPackage(product: f.product, sha256: f.sha256)).map { ($0, "phone") }
+            }
             phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
-            // not shared: only the user's own copy on the phone may go into the backup
-            if !f.isShared { return packages.cachedPackage(for: f).map { ($0, "phone") } }
             if let p = try? await packages.package(for: f) { return (p, "list") }
         }
         // It named itself with a version the list does not have: its maker's release of that very version, on this identity.
@@ -1036,7 +1039,7 @@ final class DeviceController {
                 if p.product == identity { return (p, "m-vave.com") }
             }
         }
-        let candidates = (who?.firmware.map { [$0] } ?? catalog.familyCandidates(for: identity)).filter(\.share)
+        let candidates = (who?.firmware.map { [$0] } ?? catalog.familyCandidates(for: identity)).filter(\.isShared)
         if !candidates.isEmpty {
             phase = .searching("Checking the makers' releases on GitHub…")
             let r = await packages.releasePackage(product: identity, candidates: candidates, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } })

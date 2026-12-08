@@ -267,7 +267,7 @@ final class CatalogStore {
         guard let id = FM1Identity.parse(text: text), let us = text.lastIndex(of: "_") else { return [] }
         let digits = text[text.index(after: us)...]
         var out: [Firmware] = []
-        for f in firmwares where f.share && f.repo.map(Firmware.isRepoName) == true {   // a package that is not shared is never looked for
+        for f in firmwares where f.isShared && f.repo.map(Firmware.isRepoName) == true {   // a package that is not shared is never looked for
             let own = f.productDigits
             var hit = false
             if let ident = f.ident, ident != Firmware.anyIdentity, let re = try? NSRegularExpression(pattern: "^(?:" + ident + ")$"),
