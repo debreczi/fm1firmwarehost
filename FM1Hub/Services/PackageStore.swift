@@ -87,19 +87,21 @@ final class PackageStore {
 
     private func hashTail(_ f: Firmware) -> String { "-\(f.sha256.lowercased().prefix(8)).fwsc" }
 
-    private var nameMemo: (names: Set<String>, at: Date)?
+    private let nameLock = NSLock()
+    private var nameMemo: (names: Set<String>, at: TimeInterval)?
 
     /// The cache's file names (lower case), kept in memory: refreshed when the app writes or deletes a file, and after
     /// 10 seconds (files can also arrive through the Files app).
     private func cachedNames() -> Set<String> {
-        withdrawnLock.lock(); defer { withdrawnLock.unlock() }
-        if let m = nameMemo, Date().timeIntervalSince(m.at) < 10 { return m.names }
+        nameLock.lock(); defer { nameLock.unlock() }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let m = nameMemo, now - m.at < 10 { return m.names }
         let names = Set(cachedFiles().map { $0.lastPathComponent.lowercased() })
-        nameMemo = (names, Date())
+        nameMemo = (names, now)
         return names
     }
 
-    private func cacheChanged() { withdrawnLock.lock(); nameMemo = nil; withdrawnLock.unlock() }
+    private func cacheChanged() { nameLock.lock(); nameMemo = nil; nameLock.unlock() }
 
     /// Is a package that really is this firmware's saved? Reads and hashes the file: not for a view body, off the main thread.
     func hasVerifiedCopy(_ f: Firmware) -> Bool {

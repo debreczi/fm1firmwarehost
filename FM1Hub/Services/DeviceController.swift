@@ -369,7 +369,14 @@ final class DeviceController {
     func chipSupport(sha256: String, product: String) -> ChipSupport {
         guard !sha256.isEmpty else { return .unknown }
         // entries that carry the same hash: the strictest label counts (old, then unknown, then new, then any)
-        let rank: (ChipSupport) -> Int = { [.old: 3, .unknown: 2, .new: 1, .official: 1][$0] ?? 0 }
+        func rank(_ c: ChipSupport) -> Int {
+            switch c {
+            case .old: return 3
+            case .unknown: return 2
+            case .new, .official: return 1
+            case .any: return 0
+            }
+        }
         if let strict = catalog.firmwares.filter({ $0.sha256 == sha256 }).map(\.chipSupport).max(by: { rank($0) < rank($1) }), strict != .unknown {
             // a list read from the phone's cache can be older than the latest one: "the first FM-1s only" stands
             if strict != .old, packages.seenChip(sha256) == .old { return .old }

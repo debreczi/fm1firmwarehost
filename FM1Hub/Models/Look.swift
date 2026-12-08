@@ -18,8 +18,9 @@ enum Look {
 
     /// The short name of an id: the old ids ("felucca") and the new ones ("owner--felucca") then look alike.
     private static func short(_ id: String) -> String {
-        let parts = id.components(separatedBy: "--")
-        return parts.count >= 3 ? parts[1] : (parts.last ?? id)   // owner--repo--variant: the repo
+        guard let r = id.range(of: "--") else { return id }   // owner--repo[--variant]: the repo
+        let rest = id[r.upperBound...]
+        return rest.range(of: "--").map { String(rest[..<$0.lowerBound]) } ?? String(rest)
     }
 
     static func isWide(_ id: String) -> Bool { wide.contains(id) || wide.contains(short(id)) }

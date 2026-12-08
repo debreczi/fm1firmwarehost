@@ -133,9 +133,10 @@ struct FirmwareDetailView: View {
             .padding(16)
         }
         .hubBackground()
-        .task(id: "\(firmware.id)-\(saving)") {
+        .task(id: "\(firmware.id)-\(saving)-\(device.isBusy)-\(catalog.revoked.count)") {
             let f = firmware
-            savedVerified = await Task.detached { PackageStore.shared.hasVerifiedCopy(f) }.value
+            let ok = await Task.detached { PackageStore.shared.hasVerifiedCopy(f) }.value
+            if !Task.isCancelled { savedVerified = ok }
         }
         .navigationTitle(firmware.name)
         .navigationBarTitleDisplayMode(.inline)
