@@ -1019,8 +1019,12 @@ final class DeviceController {
             if !f.isShared {
                 releaseSkip = .skippedUnshared
                 // the user's own copy of that very version may go into the backup
-                let plain: (String) -> String = { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "v ")) }
-                if plain(v) == plain(f.version), let p = packages.ownCopy(for: f) { return (p, "phone") }
+                let plain: (String) -> String = { s in
+                    var t = s.trimmingCharacters(in: .whitespaces).lowercased()
+                    if t.hasPrefix("v") { t.removeFirst() }
+                    return t.trimmingCharacters(in: .whitespaces)
+                }
+                if f.product == identity, plain(v) == plain(f.version), let p = packages.ownCopy(for: f) { return (p, "phone") }
             }
             if f.isShared {
                 phase = .searching("Checking \(f.name)'s releases on GitHub…")

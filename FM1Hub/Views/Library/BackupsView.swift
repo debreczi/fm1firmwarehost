@@ -309,6 +309,7 @@ struct FirmwareChoiceView: View {
                             .font(.system(size: 13))
                     }
                 }
+                if ownIDs == nil, firmwares.contains(where: { !$0.isShared }) { ProgressView().controlSize(.small) }
                 // not shared: the page only opens in the browser
                 ForEach(firmwares.filter { !$0.needsOwnInstaller && $0.withdrawnReason == nil && !$0.isShared && ownIDs?.contains($0.id) == false }) { f in
                     if let u = f.makerPage {
@@ -322,8 +323,8 @@ struct FirmwareChoiceView: View {
         .hubBackground()
         .navigationTitle("Which firmware?")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            // the copies on the phone are looked up once, off the main thread: the body only reads the result
+        .task(id: firmwares.filter { !$0.isShared }.map(\.id)) {
+            // the copies on the phone are looked up off the main thread, again when the not-shared set changes: the body only reads the result
             let unshared = firmwares.filter { !$0.isShared }
             ownIDs = await Task.detached { Set(unshared.filter { PackageStore.shared.ownCopy(for: $0) != nil }.map(\.id)) }.value
         }
