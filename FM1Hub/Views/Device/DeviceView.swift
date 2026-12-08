@@ -67,9 +67,9 @@ struct DeviceView: View {
 
     private func versionLine(_ f: Firmware, exact: Bool, reports: String) -> String {
         if exact { return "\(f.version) · the newest · by \(f.author)" }
-        // what it says is not always what the hub calls that build: this says only what is known
-        if let said = f.versionSaid(in: device.reportedName) { return "says it is \(said) · the hub has \(f.version) · reports \(reports)" }
-        return "another version than the hub's \(f.version) · reports \(reports)"
+        // what it says is not always what the list calls that build: this says only what is known
+        if let said = f.versionSaid(in: device.reportedName) { return "says it is \(said) · the list has \(f.version) · reports \(reports)" }
+        return "another version than the listed \(f.version) · reports \(reports)"
     }
 
     private var statusCard: some View {
@@ -151,7 +151,7 @@ struct DeviceView: View {
                 Button { snapshotName = device.backupName; askName = true } label: {
                     Label("Back up the FM-1 now", systemImage: "externaldrive.badge.plus")
                 }.buttonStyle(PrimaryButtonStyle(tint: Theme.accent)).disabled(device.isBusy)
-                Text("A backup keeps the firmware package and, on Felucca and SLOOP firmwares, your music, settings, projects and samples. The package is the version the hub lists, from its maker's release, or one found on this phone or among the maker's other releases. If several firmwares can report the same identity, you choose. Restore is one tap on the Backups tab.")
+                Text("A backup keeps the firmware package and, on Felucca and SLOOP firmwares, your music, settings, projects and samples. The package is the version the list has, from its maker's release, or one found on this phone or among the maker's other releases. If several firmwares can report the same identity, you choose. Restore is one tap on the Backups tab.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
             }
             .padding(14).card()
@@ -209,8 +209,6 @@ struct DeviceView: View {
                 tip("xmark.circle", "Close other MIDI apps while installing: one app at a time may talk to the FM-1.")
                 tip("hand.raised", "If a firmware does not start the update: hold OCT− while switching the FM-1 on. It then waits for an update over USB; press Install again.")
                 tip("externaldrive", "All firmwares keep what you make in the same flash memory. After a switch, the new firmware may not read what the old one saved. Back up first.")
-                tip("book", "The hub's knowledge base has the details.")
-                Link("Open the knowledge base", destination: HubAPI.knowledgeBase).font(.system(size: 13, weight: .semibold))
             }
             .padding(14).card()
         }

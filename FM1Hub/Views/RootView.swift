@@ -37,7 +37,7 @@ struct RootView: View {
         }
         .task { await catalog.refresh() }
         .onChange(of: scenePhase) { _, phase in
-            // back after hours or days: M-VAVE's firmware, and the hub's list when it is due
+            // back after hours or days: M-VAVE's firmware, and the firmware list when it is older than 6 hours
             if phase == .active { device.refreshOfficial(); Task { await catalog.refresh() } }
         }
     }

@@ -16,7 +16,7 @@ final class AppSettings {
     var gridView: Bool { didSet { d.set(gridView, forKey: "gridView") } }
     var selectedKinds: [String] { didSet { d.set(selectedKinds, forKey: "kinds") } }
     var disclaimerAccepted: Bool { didSet { if !Demo.isOn { d.set(disclaimerAccepted, forKey: "disclaimerAccepted") } } }
-    /// The firmware list shows only those that work on newer FM-1s too (the hub's "Saves on newer FM-1s").
+    /// The firmware list shows only those that work on newer FM-1s too ("Saves on newer FM-1s").
     var newerChipOnly: Bool { didSet { d.set(newerChipOnly, forKey: "newerChipOnly") } }
     /// The tab on show; not kept.
     var tab: Int
@@ -27,7 +27,7 @@ final class AppSettings {
         probeAllPorts = d.bool(forKey: "probeAllPorts")
         autoSnapshotBeforeInstall = d.object(forKey: "autoSnapshot") as? Bool ?? true
         chosenPorts = d.stringArray(forKey: "chosenPorts") ?? []
-        sort = SortOrder(rawValue: d.string(forKey: "sort") ?? "") ?? .installs
+        sort = SortOrder(rawValue: d.string(forKey: "sort") ?? "") ?? .newest
         gridView = d.object(forKey: "gridView") as? Bool ?? false
         selectedKinds = d.stringArray(forKey: "kinds") ?? []
         disclaimerAccepted = Demo.isOn || d.bool(forKey: "disclaimerAccepted")   // no warning in the screenshots

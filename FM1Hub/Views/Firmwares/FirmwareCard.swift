@@ -14,12 +14,12 @@ struct ChipSupportChip: View {
         }
     }
 
-    /// The Flash chip line of a firmware's facts, in the hub's words; none for a firmware that does not check the chip.
+    /// The Flash chip line of a firmware's facts, in words; none for a firmware that does not check the chip.
     static func fact(_ support: ChipSupport) -> String? {
         switch support {
         case .new: return "Every FM-1, the newer chip too"
         case .old: return "The first FM-1s only"
-        case .unknown: return "Not stated by the hub"
+        case .unknown: return "Not stated"
         case .official: return "Every FM-1 (M-VAVE's own)"
         case .any: return nil
         }
@@ -64,7 +64,6 @@ struct FirmwareCard: View {
                         }
                         Text(firmware.what).font(.system(size: 14)).foregroundStyle(.white.opacity(0.82)).lineLimit(3).multilineTextAlignment(.leading)
                         HStack(spacing: 10) {
-                            if let n = firmware.installs, n > 0 { Label(n.formatted(), systemImage: "arrow.down.to.line").help("installs via the hub") }
                             if let s = firmware.stars { Label(s.formatted(), systemImage: "star") }
                             if let d = firmware.date { Label(d.dayText, systemImage: "calendar") }
                             Text(firmware.sizeText)
@@ -81,8 +80,8 @@ struct FirmwareCard: View {
                 if firmware.needsOwnInstaller, let u = firmware.install.flatMap(URL.init) {
                     Link(destination: u) { Label("Install with its own installer", systemImage: "arrow.up.right.square") }
                         .buttonStyle(SecondaryButtonStyle())
-                } else if !firmware.hasMakerDownload, !cached {
-                    // the app downloads packages only from their makers' GitHub releases
+                } else if !firmware.share || (!firmware.hasMakerDownload && !cached) {
+                    // the app downloads packages only from their makers' GitHub releases, and not those their makers keep from sharing
                     if let u = firmware.makerPage {
                         Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }
                             .buttonStyle(SecondaryButtonStyle())

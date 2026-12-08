@@ -40,7 +40,6 @@ struct FirmwareListView: View {
             return true
         }
         switch settings.sort {
-        case .installs: list.sort { ($0.installs ?? 0, $0.stars ?? -1) > ($1.installs ?? 0, $1.stars ?? -1) }
         case .newest: list.sort { ($0.published ?? $0.date ?? "") > ($1.published ?? $1.date ?? "") }
         case .added: list.sort { ($0.added ?? "") > ($1.added ?? "") }
         case .name: list.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -57,12 +56,10 @@ struct FirmwareListView: View {
                     header
                     if showOfficial { OfficialFirmwareCard { latest in prompt = .official(latest: latest, device: device) } }
                     if catalog.firmwares.isEmpty {
-                        if catalog.loading { ProgressView("Loading the catalogue…").padding(40) }
+                        if catalog.loading { ProgressView("Loading the firmware list…").padding(40) }
                         else {
-                            TimelineView(.everyMinute) { _ in   // "in 5 minutes" counts down
-                                EmptyState(icon: "wifi.exclamationmark", title: "No catalogue yet",
-                                           text: [catalog.error, catalog.nextFetchText.map { "You can refresh again \($0)." } ?? "Pull to refresh."].compactMap { $0 }.joined(separator: " "))
-                            }
+                            EmptyState(icon: "wifi.exclamationmark", title: "No firmware list yet",
+                                       text: [catalog.error, "Pull to refresh."].compactMap { $0 }.joined(separator: " "))
                         }
                     } else if filtered.isEmpty {
                         // when the official card above is all the search finds, that is the answer
@@ -88,7 +85,7 @@ struct FirmwareListView: View {
             }
             .hubBackground()
             .scrollContentBackground(.hidden)
-            .refreshable { await device.refreshOfficial(force: true); await catalog.refresh() }
+            .refreshable { await device.refreshOfficial(force: true); await catalog.refresh(force: true) }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search name, maker, what it does")
             .navigationTitle("Firmwares")
             .navigationDestination(for: Firmware.self) { FirmwareDetailView(firmware: $0) }
@@ -161,21 +158,15 @@ struct FirmwareListView: View {
             }
             HStack {
                 Text("\(filtered.count) of \(catalog.firmwares.count) firmwares")
-                if let u = catalog.updated { Text("· catalogue \(u)") }
+                if let u = catalog.updated { Text("· list of \(u.dayText)") }
                 Spacer()
                 Text(settings.sort.label)
             }
             .font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
-            HubCredit().font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
+            ListCredit().font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
             if !catalog.firmwares.isEmpty {
                 if let e = catalog.error {
-                    Text("\(e) The list here is from \(catalog.updated ?? "an earlier read").").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.warn)
-                }
-                // pull to refresh reads the list only once a day: say when
-                TimelineView(.everyMinute) { _ in
-                    if let next = catalog.nextFetchText {
-                        Text("You can refresh again \(next).").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint)
-                    }
+                    Text("\(e) The list here is from \(catalog.updated.map(\.dayText) ?? "an earlier read").").font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.warn)
                 }
             }
         }
@@ -202,24 +193,19 @@ struct FirmwareListView: View {
 
     private var footer: some View {
         VStack(spacing: 6) {
-            Text("Packages come from their makers' GitHub releases. Each firmware is its maker's: neither The Firmware Hub nor this app reviews what a firmware does.")
+            Text("Packages come from their makers' GitHub releases. Each firmware is its maker's: this app does not review what a firmware does or test it.")
         }
         .font(.system(size: 12, design: .rounded)).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
         .padding(.top, 12)
     }
 }
 
-/// The credit The Firmware Hub asks for where its list is shown, as a working link, with the licence and what this app
-/// changes (thefirmwarehub.com/kb/#catalog).
-struct HubCredit: View {
+/// The list's credit line, as a working link.
+struct ListCredit: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            // borderless: in a List row, each link opens only its own page
-            Link(destination: HubAPI.site) { Text(HubAPI.credit).underline() }.buttonStyle(.borderless)
-            Link("Licence: CC BY 4.0", destination: HubAPI.listLicence).buttonStyle(.borderless)
-            Text(HubAPI.listChanges)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // borderless: in a List row, the link opens only its own page
+        Link(destination: ListAPI.about) { Text(ListAPI.credit).underline() }.buttonStyle(.borderless)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

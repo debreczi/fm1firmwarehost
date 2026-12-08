@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Each firmware's colour, as the hub paints its card; a stable colour from the id for the rest.
+/// Each firmware's colour, as a card paints it; a stable colour from the id for the rest.
 enum Look {
     static let colours: [String: String] = [
         "dinghy": "#8f62f0", "felucca": "#afd9f4", "sloop": "#e6d1b9", "sloopdx": "#42f5f5", "zp12": "#ff6a3d", "x0x": "#f4c0cb", "x0xrmx": "#c9a6e8", "fomni": "#c9b6ff",

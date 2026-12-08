@@ -29,7 +29,7 @@ struct FilterSheet: View {
                 Section {
                     Toggle(isOn: $settings.newerChipOnly) {
                         Text("Works on newer FM-1s too")
-                        Text("Newer FM-1s, sold since autumn 2026, have another flash chip. The hub reads from each package whether it works on it.").font(.footnote)
+                        Text("Newer FM-1s, sold since autumn 2026, have another flash chip. The list says for each package whether it works on it.").font(.footnote)
                     }
                 } header: { Text("Flash chip") }
                 Section("Show") {

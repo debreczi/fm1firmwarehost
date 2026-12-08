@@ -20,22 +20,25 @@ final class PackageStore {
     /// Where a package downloaded by hand goes.
     static let filesHint = "download its .fwsc there, then use “FM-1 tab › More and log › Install a .fwsc from Files”."
 
-    /// The package of a catalogue firmware: from disk when it is there and still matches, else from its maker's GitHub
-    /// release (`Firmware.makerDownload`), never from the hub. The SHA-256 the hub lists has to match.
+    /// The package of a listed firmware: from disk when it is there and still matches, else from its maker's GitHub
+    /// release (`Firmware.makerDownload`). The listed SHA-256 has to match.
     func package(for f: Firmware, onProgress: ((Double) -> Void)? = nil) async throws -> FWSCPackage {
         let url = localURL(for: f)
         if let data = try? Data(contentsOf: url), let p = try? FWSCPackage(data: data), p.sha256 == f.sha256, p.product == f.product {
             return p
         }
         let sources = f.makerDownloads
+        guard f.share else {
+            throw FM1Error.package("\(f.name)'s maker does not allow sharing it. Its release page has it.")
+        }
         guard !sources.isEmpty else {
             throw FM1Error.package("\(f.name)'s package is not on a GitHub release this app can read." + (f.makerPage == nil ? "" : " Its maker's page has it: \(Self.filesHint)"))
         }
         let exact = f.size > 0 ? f.size : nil
         var problem = ""
-        var changed = false   // a file there that is not the one the hub listed
+        var changed = false   // a file there that is not the one listed
         var offline = false   // the last try got no answer at all
-        // the next place when one fails: a maker can replace or remove a release file after the hub listed it
+        // the next place when one fails: a maker can change or remove a release file after it was listed
         for source in sources {
             if Task.isCancelled { throw FM1Error.cancelled }
             do {
@@ -51,8 +54,8 @@ final class PackageStore {
                     continue
                 }
                 let p = try FWSCPackage(data: data)
-                guard p.sha256 == f.sha256 else { problem = "The package on \(f.name)'s release does not match the hub's list (SHA-256). Nothing was written."; changed = true; continue }
-                guard p.product == f.product else { problem = "The package identity is \(p.product), the hub's list says \(f.product). Nothing was written."; changed = true; continue }
+                guard p.sha256 == f.sha256 else { problem = "The package on \(f.name)'s release does not match the list (SHA-256). Nothing was written."; changed = true; continue }
+                guard p.product == f.product else { problem = "The package identity is \(p.product), the list says \(f.product). Nothing was written."; changed = true; continue }
                 try? data.write(to: url, options: .atomic)
                 return p
             } catch FM1Error.cancelled {
@@ -63,18 +66,18 @@ final class PackageStore {
             }
         }
         if Task.isCancelled { throw FM1Error.cancelled }
-        // a changed file is no file to install by hand: the hub's list has to catch up first
-        let next = changed ? " \(f.name)'s release may have changed since the hub listed it: try again once the hub lists it. The app reads the hub's list once a day."
+        // a changed file is no file to install by hand: the list has to catch up first
+        let next = changed ? " \(f.name)'s release may have changed since it was listed: pull to refresh the firmware list and try again."
             : offline || f.makerPage == nil ? "" : " Its maker's page may have it: \(Self.filesHint)"
         throw FM1Error.package(problem + next)
     }
 
-    /// The package of a release the catalogue names by its tag only: that release's .fwsc with the listed size and
+    /// The package of a release the list names by its tag only: that release's .fwsc with the listed size and
     /// SHA-256 (a release can hold SMK-37 builds too).
     private func releaseFile(of f: Firmware, repo: String, tag: String, onProgress: ((Double) -> Void)?) async throws -> Data {
-        var req = URLRequest(url: HubAPI.gitHubRelease(repo: repo, tag: tag))
+        var req = URLRequest(url: ListAPI.gitHubRelease(repo: repo, tag: tag))
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue(HubAPI.userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(ListAPI.userAgent, forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 20
         let (body, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -89,13 +92,13 @@ final class PackageStore {
                FWSCPackage.sha256Hex(data) == f.sha256 { return data }
         }
         if Task.isCancelled { throw FM1Error.cancelled }
-        throw FM1Error.package("\(f.name)'s release on GitHub has no package matching the hub's list (size and SHA-256). Nothing was written.")
+        throw FM1Error.package("\(f.name)'s release on GitHub has no package matching the list (size and SHA-256). Nothing was written.")
     }
 
     /// M-VAVE's V15 (the recovery image), from M-VAVE's own repository on GitHub: only the exact file is accepted.
     func stockPackage(onProgress: ((Double) -> Void)? = nil) async throws -> FWSCPackage {
         if let data = try? Data(contentsOf: stockURL), let p = try? FWSCPackage(data: data), p.isStockV15 { return p }
-        let data = try await download(HubAPI.stockV15, expectedSize: FWSCPackage.stockV15Size, exactSize: FWSCPackage.stockV15Size, onProgress: onProgress)
+        let data = try await download(ListAPI.stockV15, expectedSize: FWSCPackage.stockV15Size, exactSize: FWSCPackage.stockV15Size, onProgress: onProgress)
         let p = try FWSCPackage(data: data)
         guard p.isStockV15 else { throw FM1Error.package("This is not the unmodified official FM-1 V15 file.") }
         try? data.write(to: stockURL, options: .atomic)
@@ -113,7 +116,7 @@ final class PackageStore {
             return p
         }
         // M-VAVE publish no size for this one, so only the ceiling in download() and this floor bound it.
-        let data = try await download(HubAPI.officialLatest, expectedSize: 720_000, sameHost: true, onProgress: onProgress)
+        let data = try await download(ListAPI.officialLatest, expectedSize: 720_000, sameHost: true, onProgress: onProgress)
         guard data.count > 200_000 else { throw FM1Error.package("M-VAVE's file is only \(data.count) bytes: not an FM-1 firmware.") }
         let p = try FWSCPackage(data: data)
         guard p.isOfficial else { throw FM1Error.package("M-VAVE's file is not an official FM-1 firmware (it reports \(p.product)).") }
@@ -140,11 +143,11 @@ final class PackageStore {
     private static let chipKey = "chipBySHA256"
     private static let stockLoaderKey = "stockLoaderSHA256s"
 
-    /// The hub's word on each package, kept in the app's own storage whenever the app reads the catalogue, so it still
-    /// counts once the catalogue lists a newer version: which flash chips it works on, and whether it is built on
+    /// The list's word on each package, kept in the app's own storage whenever the app reads the list, so it still
+    /// counts once the list carries a newer version: which flash chips it works on, and whether it is built on
     /// M-VAVE's code (and so written by M-VAVE's update loader). The latest word wins; silence, or a value the app
     /// doesn't know, takes back only a claim that a package is safe on newer FM-1s, never "the first FM-1s only". A
-    /// backup's or record's files, which can be edited, never stand in for it. `onlyOld`: a catalogue from the phone's
+    /// backup's or record's files, which can be edited, never stand in for it. `onlyOld`: a list from the phone's
     /// cache, which may be older, only adds "the first FM-1s only".
     func noteChips(_ firmwares: [Firmware], onlyOld: Bool = false) {
         var all = UserDefaults.standard.dictionary(forKey: Self.chipKey) as? [String: String] ?? [:]
@@ -160,7 +163,7 @@ final class PackageStore {
             if c == .new || c == .any || c == .old {
                 if all[f.sha256] != c.rawValue { all[f.sha256] = c.rawValue; changed = true }
             } else if let was = all[f.sha256], was != ChipSupport.old.rawValue {
-                all.removeValue(forKey: f.sha256)   // the hub no longer says it is safe
+                all.removeValue(forKey: f.sha256)   // the list does not say it is safe now
                 changed = true
             }
             if f.usesStockLoader { stock.insert(f.sha256) } else { stock.remove(f.sha256) }
@@ -169,12 +172,12 @@ final class PackageStore {
         if stock != stockBefore { UserDefaults.standard.set(Array(stock), forKey: Self.stockLoaderKey) }
     }
 
-    /// Did the hub say, when the app last read it, that this package is built on M-VAVE's code?
+    /// Did the list say, when the app last read it, that this package is built on M-VAVE's code?
     func seenStockLoader(_ sha256: String) -> Bool {
         (UserDefaults.standard.stringArray(forKey: Self.stockLoaderKey) ?? []).contains(sha256)
     }
 
-    /// What the catalogue last said of this package when the app read it, or unknown.
+    /// What the list last said of this package when the app read it, or unknown.
     func seenChip(_ sha256: String) -> ChipSupport {
         guard let v = (UserDefaults.standard.dictionary(forKey: Self.chipKey) as? [String: String])?[sha256],
               let c = ChipSupport(rawValue: v), c == .new || c == .any || c == .old else { return .unknown }
@@ -277,9 +280,9 @@ final class PackageStore {
         for f in candidates {
             guard let repo = f.repo, !repo.isEmpty else { continue }
             onStatus("Checking \(f.name)'s releases on GitHub…")
-            var req = URLRequest(url: HubAPI.releases(repo: repo, count: version == nil ? 4 : 30))
+            var req = URLRequest(url: ListAPI.releases(repo: repo, count: version == nil ? 4 : 30))
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            req.setValue(HubAPI.userAgent, forHTTPHeaderField: "User-Agent")
+            req.setValue(ListAPI.userAgent, forHTTPHeaderField: "User-Agent")
             req.timeoutInterval = 20
             guard let (data, resp) = try? await URLSession.shared.data(for: req),
                   (resp as? HTTPURLResponse)?.statusCode == 200,
@@ -325,7 +328,7 @@ final class PackageStore {
     /// is refused, so a broken or hostile endpoint cannot fill the phone's memory until the app is killed.
     static let maxPackageBytes = 4_000_000
 
-    /// Streams a package into memory under a hard ceiling. `exactSize` is the size the catalogue (or a GitHub
+    /// Streams a package into memory under a hard ceiling. `exactSize` is the size the list (or a GitHub
     /// release) states for this asset: when it is given, the body has to match it to the byte, before anything is
     /// parsed or kept. `expectedSize` is only the progress bar's estimate for when the server announces no length.
     /// `sameHost`: the file must come from the host asked, over HTTPS, wherever a redirect points.
@@ -339,7 +342,7 @@ final class PackageStore {
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.timeoutInterval = 60
-        req.setValue(HubAPI.userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(ListAPI.userAgent, forHTTPHeaderField: "User-Agent")
         if let accept { req.setValue(accept, forHTTPHeaderField: "Accept") }
         let (bytes, resp) = try await URLSession.shared.bytes(for: req)
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -354,7 +357,7 @@ final class PackageStore {
             throw FM1Error.package("The server offers \(n) bytes for a package; this app accepts at most \(maxBytes). Nothing was downloaded.")
         }
         if let exact = exactSize, let n = announced, n != exact {
-            throw FM1Error.package("The server offers \(n) bytes, the catalogue says \(exact). Nothing was downloaded.")
+            throw FM1Error.package("The server offers \(n) bytes, the list says \(exact). Nothing was downloaded.")
         }
         let total = announced ?? exactSize ?? expectedSize
         var data = Data()
@@ -371,7 +374,7 @@ final class PackageStore {
             }
         }
         if let exact = exactSize, data.count != exact {
-            throw FM1Error.package("The package is \(data.count) bytes, the catalogue says \(exact). Nothing was kept.")
+            throw FM1Error.package("The package is \(data.count) bytes, the list says \(exact). Nothing was kept.")
         }
         onProgress?(1)
         return data

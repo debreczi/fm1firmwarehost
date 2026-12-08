@@ -1,0 +1,318 @@
+import CryptoKit
+import XCTest
+@testable import FM1Hub
+
+/// The signed firmware list: its signature, envelope and entries, where packages come from, and when the list is read.
+@MainActor
+final class FirmwareListTests: XCTestCase {
+    private func firmware(_ fields: String, pkg: String = "fw/x-1.0.fwsc") throws -> Firmware {
+        let json = #"{"firmwares":[{"id":"x","name":"X","pkg":"\#(pkg)","product":"FM-1_900","sha256":"ab","size":610000\#(fields)}]}"#
+        return try XCTUnwrap(JSONDecoder().decode(Catalog.self, from: Data(json.utf8)).firmwares.first)
+    }
+
+    // MARK: Where packages come from
+
+    func testAnAssetIsFetchedFromTheReleasesRepository() throws {
+        let f = try firmware(#","repo":"someone/fork","release":"https://github.com/isod89/sloop-fm1/releases/tag/v2.8.5","asset":"707958195 2026-11-04T02:36:31Z""#)
+        XCTAssertEqual(f.makerDownload, .asset(URL(string: "https://api.github.com/repos/isod89/sloop-fm1/releases/assets/707958195")!),
+                       "the release page names the repository that holds the file")
+        XCTAssertTrue(f.hasMakerDownload)
+    }
+
+    func testAnAssetWithoutAReleasePageUsesTheRepository() throws {
+        let f = try firmware(#","repo":"deadactive/hortator","asset":"707434606 2026-11-03T23:10:21Z""#)
+        XCTAssertEqual(f.makerDownload, .asset(URL(string: "https://api.github.com/repos/deadactive/hortator/releases/assets/707434606")!))
+    }
+
+    func testABrokenAssetIdIsNotUsed() throws {
+        for asset in ["", " 2026-11-04", "12a4 2026", "１２３ 2026", "123456789012345678901 x"] {
+            let f = try firmware(#","repo":"a/b","asset":"\#(asset)""#)
+            XCTAssertNil(f.assetID, asset)
+            XCTAssertEqual(f.makerDownload, .none, asset)
+        }
+    }
+
+    func testAFullGitHubDownloadLinkIsUsedAsItIs() throws {
+        let f = try firmware("", pkg: "https://github.com/Disorientator/fm2000/releases/download/v1.2.0/fm-2000-1.2.0.fwsc")
+        XCTAssertEqual(f.pkg, "https://github.com/Disorientator/fm2000/releases/download/v1.2.0/fm-2000-1.2.0.fwsc")
+        XCTAssertEqual(f.makerDownload, .direct(URL(string: "https://github.com/Disorientator/fm2000/releases/download/v1.2.0/fm-2000-1.2.0.fwsc")!))
+        let elsewhere = try firmware("", pkg: "https://example.com/releases/download/v1/x.fwsc")
+        XCTAssertEqual(elsewhere.makerDownload, .none, "only GitHub releases")
+        let plain = try firmware("", pkg: "http://github.com/a/b/releases/download/v1/x.fwsc")
+        XCTAssertEqual(plain.makerDownload, .none, "only over HTTPS")
+        let notARelease = try firmware("", pkg: "https://github.com/a/b/blob/main/releases/download/x.fwsc")
+        XCTAssertEqual(notARelease.makerDownload, .none, "only a release download")
+    }
+
+    func testEverySourceInTheOrderTheAppTriesThem() throws {
+        let f = try firmware(#","repo":"isod89/sloop-fm1","release":"https://github.com/isod89/sloop-fm1/releases/tag/v2.8.5","asset":"707958195 2026-11-04T02:36:31Z""#,
+                             pkg: "https://github.com/isod89/sloop-fm1/releases/download/v2.8.5/sloop-2.8.5.fwsc")
+        XCTAssertEqual(f.makerDownloads, [
+            .direct(URL(string: "https://github.com/isod89/sloop-fm1/releases/download/v2.8.5/sloop-2.8.5.fwsc")!),
+            .asset(URL(string: "https://api.github.com/repos/isod89/sloop-fm1/releases/assets/707958195")!),
+            .release(repo: "isod89/sloop-fm1", tag: "v2.8.5"),
+        ], "a full link first: it costs none of GitHub's 60 API requests an hour")
+        XCTAssertEqual(f.makerDownload, f.makerDownloads.first)
+        XCTAssertEqual(f.repoURL, URL(string: "https://github.com/isod89/sloop-fm1"))
+        XCTAssertNil(try firmware(#","repo":"a/b/c""#).repoURL)
+    }
+
+    func testAReleaseNamedByItsTagOnly() throws {
+        let f = try firmware(#","repo":"zvenson/dxsloop","release":"https://github.com/zvenson/dxsloop/releases/tag/v4.0.2""#)
+        XCTAssertEqual(f.makerDownload, .release(repo: "zvenson/dxsloop", tag: "v4.0.2"))
+        XCTAssertEqual(ListAPI.gitHubRelease(repo: "zvenson/dxsloop", tag: "v4.0.2").absoluteString,
+                       "https://api.github.com/repos/zvenson/dxsloop/releases/tags/v4.0.2")
+    }
+
+    func testNoGitHubReleaseMeansNoDownload() throws {
+        let web = try firmware(#","repo":"zvenson/zp12","release":"https://zp12.designburgapps.com","site":"https://zp12.designburgapps.com""#)
+        XCTAssertEqual(web.makerDownload, .none, "a web page is no release the app can read")
+        XCTAssertFalse(web.hasMakerDownload)
+        XCTAssertEqual(web.makerPage, URL(string: "https://zp12.designburgapps.com"))
+        let bare = try firmware(#","repo":"genkigenki/Vector37""#)
+        XCTAssertEqual(bare.makerDownload, .none)
+        XCTAssertEqual(bare.makerPage, URL(string: "https://github.com/genkigenki/Vector37"))
+        let nothing = try firmware("")
+        XCTAssertNil(nothing.makerPage)
+    }
+
+    func testTheMakersOwnInstallerComesFirst() throws {
+        let f = try firmware(#","install":"https://keremimo.github.io/melodee/","release":"https://github.com/keremimo/melodee/releases/tag/v1.6.1","repo":"keremimo/melodee""#)
+        XCTAssertEqual(f.makerPage, URL(string: "https://keremimo.github.io/melodee/"))
+    }
+
+    func testReleasePages() {
+        XCTAssertEqual(Firmware.gitHubRelease("https://github.com/a/b/releases/tag/v1.0")?.repo, "a/b")
+        XCTAssertEqual(Firmware.gitHubRelease("https://github.com/a/b/releases/tag/v1.0")?.tag, "v1.0")
+        XCTAssertEqual(Firmware.gitHubRelease("https://github.com/a/b/releases/tag/drum%2Fv1")?.tag, "drum/v1")
+        XCTAssertNil(Firmware.gitHubRelease("https://github.com/a/b/releases")?.tag)
+        XCTAssertNil(Firmware.gitHubRelease("https://github.com/a/b/tree/main"))
+        XCTAssertNil(Firmware.gitHubRelease("https://example.com/a/b/releases/tag/v1"))
+        XCTAssertNil(Firmware.gitHubRelease("http://github.com/a/b/releases/tag/v1"))
+        XCTAssertNil(Firmware.gitHubRelease(nil))
+        XCTAssertTrue(Firmware.isRepoName("isod89/sloop-fm1"))
+        XCTAssertTrue(Firmware.isRepoName("Guizmoh/K-WASUB_Firmware_for_FM1"))
+        XCTAssertFalse(Firmware.isRepoName("a/b/c"))
+        XCTAssertFalse(Firmware.isRepoName("../b"))
+        XCTAssertFalse(Firmware.isRepoName("a b/c"))
+        XCTAssertEqual(ListAPI.pathSegment("v2.3-rc.1"), "v2.3-rc.1")
+        XCTAssertEqual(ListAPI.pathSegment("v1+build/x"), "v1%2Bbuild%2Fx")
+    }
+
+    func testV15ComesFromMVAVEsRepository() {
+        XCTAssertEqual(ListAPI.stockV15.host, "raw.githubusercontent.com")
+        XCTAssertTrue(ListAPI.stockV15.path.hasPrefix("/m-vave/fm1_open/"))
+        XCTAssertTrue(ListAPI.stockV15.path.hasSuffix("/FM-1_015.fwsc"))
+    }
+
+    func testTheAssetSurvivesTheCache() throws {
+        let f = try firmware(#","asset":"707958195 2026-11-04T02:36:31Z""#)
+        let back = try JSONDecoder().decode(Firmware.self, from: JSONEncoder().encode(f))
+        XCTAssertEqual(back.asset, f.asset)
+    }
+
+    // MARK: Signature
+
+    private let key = Curve25519.Signing.PrivateKey()
+    private var pub: String { key.publicKey.rawRepresentation.base64EncodedString() }
+
+    private func json(format: Int = 1, seq: Int = 5, firmwares: String = "", extra: String = "") -> String {
+        #"{"format":\#(format),"seq":\#(seq),"generated":"2026-12-12T03:15:00Z","licence":"CC BY 4.0","credit":"c","firmwares":[\#(firmwares)]\#(extra)}"#
+    }
+
+    private func signed(_ json: String, with k: Curve25519.Signing.PrivateKey? = nil) throws -> Data {
+        let body = Data(json.utf8)
+        let signature = try (k ?? key).signature(for: body)
+        return Data((signature.base64EncodedString() + "\n").utf8) + body
+    }
+
+    private let entry = #"{"id":"a--b","name":"B","pkg":"https://github.com/a/b/releases/download/v1/b.fwsc","product":"FM-1_900","size":610000,"sha256":"ab"}"#
+
+    private func failure(_ file: Data, keys: [String], highestSeq: Int = 0) -> ListFile.Failure? {
+        do { _ = try ListFile.read(file, keys: keys, highestSeq: highestSeq); return nil }
+        catch { return error as? ListFile.Failure }
+    }
+
+    func testTheShippedKeyIsARawEd25519Key() throws {
+        for k in ListFile.publicKeys {
+            let raw = try XCTUnwrap(Data(base64Encoded: k))
+            XCTAssertEqual(raw.count, 32)
+            XCTAssertNoThrow(try Curve25519.Signing.PublicKey(rawRepresentation: raw))
+        }
+        XCTAssertTrue(ListFile.publicKeys.contains("1PKPTF7YISifEEsBB701yFsqTv21w7rrZhXJA5u9b5Q="))
+    }
+
+    func testAValidSignatureIsAccepted() throws {
+        let list = try ListFile.read(try signed(json(firmwares: entry)), keys: [pub])
+        XCTAssertEqual(list.seq, 5)
+        XCTAssertEqual(list.firmwares.map(\.id), ["a--b"])
+        XCTAssertEqual(list.licence, "CC BY 4.0")
+        XCTAssertEqual(list.generated, "2026-12-12T03:15:00Z")
+    }
+
+    func testAnyListedKeyCounts() throws {
+        let other = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
+        XCTAssertNil(failure(try signed(json()), keys: [other, pub]))
+        XCTAssertNil(failure(try signed(json()), keys: [pub, "not a key"]), "a key that can't be read is skipped")
+    }
+
+    func testAChangedByteIsRejected() throws {
+        var file = try signed(json(firmwares: entry))
+        file[file.count - 3] ^= 0x01
+        XCTAssertEqual(failure(file, keys: [pub]), .badSignature)
+        var head = try signed(json(firmwares: entry))
+        head[0] = head[0] == UInt8(ascii: "A") ? UInt8(ascii: "B") : UInt8(ascii: "A")
+        XCTAssertNotNil(failure(head, keys: [pub]), "a changed signature line")
+    }
+
+    func testAnotherKeyIsRejected() throws {
+        let file = try signed(json(), with: Curve25519.Signing.PrivateKey())
+        XCTAssertEqual(failure(file, keys: [pub]), .badSignature)
+        XCTAssertEqual(failure(try signed(json()), keys: []), .badSignature, "no key, no list")
+    }
+
+    func testAFileWithoutASignatureLineIsRejected() throws {
+        XCTAssertEqual(failure(Data(json().utf8), keys: [pub]), .malformed, "no newline")
+        XCTAssertEqual(failure(Data("garbage".utf8), keys: [pub]), .malformed)
+        XCTAssertEqual(failure(Data(), keys: [pub]), .malformed)
+        XCTAssertEqual(failure(Data("!!!\n{}".utf8), keys: [pub]), .malformed, "not base64")
+        let short = Data(repeating: 1, count: 10).base64EncodedString()
+        XCTAssertEqual(failure(Data("\(short)\n\(json())".utf8), keys: [pub]), .malformed, "not 64 bytes")
+    }
+
+    func testAJSONThatIsNotAListIsRejected() throws {
+        XCTAssertEqual(failure(try signed("[1,2]"), keys: [pub]), .unreadable)
+        XCTAssertEqual(failure(try signed(#"{"format":1,"seq":1}"#), keys: [pub]), .unreadable, "no firmwares")
+    }
+
+    // MARK: Envelope
+
+    func testALowerSeqIsRefused() throws {
+        let file = try signed(json(seq: 5))
+        XCTAssertEqual(failure(file, keys: [pub], highestSeq: 6), .older)
+        XCTAssertNil(failure(file, keys: [pub], highestSeq: 5), "the same file again")
+        XCTAssertNil(failure(file, keys: [pub], highestSeq: 4))
+    }
+
+    func testAnUnknownFormatIsIgnored() throws {
+        XCTAssertEqual(failure(try signed(json(format: 2)), keys: [pub]), .unsupportedFormat)
+        XCTAssertEqual(failure(try signed(#"{"format":2,"firmwares":"another shape"}"#), keys: [pub]), .unsupportedFormat)
+    }
+
+    func testTheStoreKeepsItsLastGoodList() throws {
+        UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
+        defer { UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey) }
+        let store = CatalogStore()
+        XCTAssertTrue(store.accept(try signed(json(seq: 10, firmwares: entry)), keys: [pub]))
+        XCTAssertEqual(store.firmwares.map(\.id), ["a--b"])
+        XCTAssertEqual(UserDefaults.standard.integer(forKey: CatalogStore.seqKey), 10)
+
+        XCTAssertFalse(store.accept(try signed(json(seq: 9)), keys: [pub]), "lower seq")
+        XCTAssertEqual(store.firmwares.count, 1)
+        XCTAssertNotNil(store.error)
+        XCTAssertFalse(store.accept(try signed(json(format: 7, seq: 11)), keys: [pub]), "unknown format")
+        XCTAssertEqual(store.firmwares.count, 1)
+        XCTAssertFalse(store.accept(try signed(json(seq: 12), with: Curve25519.Signing.PrivateKey()), keys: [pub]), "wrong key")
+        XCTAssertEqual(store.firmwares.count, 1)
+        XCTAssertEqual(UserDefaults.standard.integer(forKey: CatalogStore.seqKey), 10)
+
+        XCTAssertTrue(store.accept(try signed(json(seq: 11)), keys: [pub]))
+        XCTAssertTrue(store.firmwares.isEmpty, "a firmware that is not in the list is not shown")
+    }
+
+    func testRevokedPackagesAreDecoded() throws {
+        let list = try ListFile.read(try signed(json(extra: #","revoked":[{"sha256":"AB","reason":"chip"}],"something":"new""#)), keys: [pub])
+        XCTAssertEqual(list.revoked, [Revoked(sha256: "AB", reason: "chip")])
+        let none = try ListFile.read(try signed(json()), keys: [pub])
+        XCTAssertNil(none.revoked)
+    }
+
+    // MARK: Entries
+
+    func testAnEntryWithOnlyTheFilledKeysDecodes() throws {
+        let only = #"{"id":"owner--repo","name":"Repo","author":"owner","version":"v1.2","what":"","kind":["other"],"beta":false,"pkg":"https://github.com/owner/repo/releases/download/v1.2/r.fwsc","asset":"https://github.com/owner/repo/releases/download/v1.2/r.fwsc","product":"FM-1_901","size":610000,"sha256":"abc","chip":"any","repo":"owner/repo","release":"https://github.com/owner/repo/releases/tag/v1.2","tag":"v1.2","date":"2026-12-01T10:00:00Z","added":"2026-12-02T10:00:00Z","lic":"MIT","stars":3}"#
+        let list = try ListFile.read(try signed(json(firmwares: only)), keys: [pub])
+        let f = try XCTUnwrap(list.firmwares.first)
+        XCTAssertEqual(f.id, "owner--repo")
+        XCTAssertEqual(f.kinds, ["other"])
+        XCTAssertEqual(f.chip, "any")
+        XCTAssertEqual(f.stars, 3)
+        XCTAssertTrue(f.share)
+        for missing in [f.ident, f.source, f.editor, f.play, f.cheat, f.talk, f.install, f.published, f.img] { XCTAssertNil(missing) }
+        XCTAssertNil(f.installs)
+        XCTAssertNil(f.hid)
+        XCTAssertNil(list.stock)
+        XCTAssertNil(list.updated)
+        XCTAssertFalse(f.needsOwnInstaller)
+        XCTAssertTrue(f.hasMakerDownload)
+        XCTAssertNil(f.imageURL)
+        let store = CatalogStore()
+        XCTAssertTrue(store.apply(Data(json(firmwares: only).utf8)))
+        XCTAssertEqual(store.firmwares.count, 1)
+    }
+
+    func testAnEntryThatMayNotBeSharedHasNoDownload() throws {
+        let f = try firmware(#","share":false,"repo":"a/b","release":"https://github.com/a/b/releases/tag/v1","asset":"707958195 2026-11-04T02:36:31Z""#,
+                             pkg: "https://github.com/a/b/releases/download/v1/x.fwsc")
+        XCTAssertFalse(f.share)
+        XCTAssertEqual(f.makerDownloads, [])
+        XCTAssertEqual(f.makerDownload, .none)
+        XCTAssertFalse(f.hasMakerDownload)
+        XCTAssertEqual(f.makerPage, URL(string: "https://github.com/a/b/releases/tag/v1"), "its maker's release page")
+        let back = try JSONDecoder().decode(Firmware.self, from: JSONEncoder().encode(f))
+        XCTAssertFalse(back.share, "kept in the cache")
+        XCTAssertTrue(try firmware("").share, "absent means shared")
+    }
+
+    func testAnEntryThatMayNotBeSharedIsNotDownloaded() async throws {
+        let f = try firmware(#","share":false,"repo":"a/b""#, pkg: "https://github.com/a/b/releases/download/v1/x.fwsc")
+        do {
+            _ = try await PackageStore.shared.package(for: f)
+            XCTFail("downloaded")
+        } catch FM1Error.package {
+        } catch {
+            XCTFail("\(error)")
+        }
+    }
+
+    func testThePictureIsResolvedAgainstTheListsFolder() throws {
+        XCTAssertEqual(try firmware(#","img":"img/a--b.webp""#).imageURL?.absoluteString, "https://torindrax.com/FM1Hub/list/v1/img/a--b.webp")
+        XCTAssertNil(try firmware("").imageURL, "no picture: the placeholder")
+        XCTAssertNil(try firmware(#","img":"""#).imageURL)
+        XCTAssertNil(try firmware(#","img":"https://example.com/x.webp""#).imageURL, "only the list's own host")
+        XCTAssertNil(try firmware(#","img":"http://torindrax.com/FM1Hub/list/v1/img/x.webp""#).imageURL, "only over HTTPS")
+    }
+
+    // MARK: When the list is read
+
+    func testTheListIsReadWhenItsCopyIsOlderThanSixHours() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(ListRefresh.isStale(nil, now: now), "no copy")
+        XCTAssertFalse(ListRefresh.isStale(now, now: now))
+        XCTAssertFalse(ListRefresh.isStale(now.addingTimeInterval(-6 * 3600 + 1), now: now))
+        XCTAssertTrue(ListRefresh.isStale(now.addingTimeInterval(-6 * 3600), now: now))
+        XCTAssertTrue(ListRefresh.isStale(now.addingTimeInterval(-86_400), now: now))
+        XCTAssertTrue(ListRefresh.isStale(now.addingTimeInterval(60), now: now), "the clock was set back")
+    }
+
+    // MARK: Who asks, and the credit
+
+    func testTheUserAgentNamesTheApp() {
+        XCTAssertTrue(ListAPI.userAgent.hasPrefix("FM1Hub-iOS/"))
+        XCTAssertTrue(ListAPI.userAgent.contains("https://github.com/debreczi/fm1firmwarehost"))
+    }
+
+    func testTheListAndItsPages() {
+        XCTAssertEqual(ListAPI.list.absoluteString, "https://torindrax.com/FM1Hub/list/v1/firmwares.signed")
+        XCTAssertEqual(ListAPI.about.absoluteString, "https://torindrax.com/FM1Hub/about/")
+        XCTAssertEqual(ListAPI.rescue.absoluteString, "https://torindrax.com/FM1Hub/rescue/")
+        XCTAssertEqual(ListAPI.credit, "Firmware list: FM-1 Hub · CC BY 4.0")
+    }
+
+    func testHTTPProblems() {
+        XCTAssertTrue(PackageStore.httpProblem(403, what: "X").contains("Try again in an hour"))
+        XCTAssertTrue(PackageStore.httpProblem(429, what: "X").contains("Try again in an hour"))
+        XCTAssertEqual(PackageStore.httpProblem(500, what: "X"), "X (HTTP 500).")
+        XCTAssertTrue(PackageStore.httpProblem(0, what: "X").contains("connection"))
+    }
+}

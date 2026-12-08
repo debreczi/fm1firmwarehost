@@ -63,7 +63,7 @@ struct SnapshotCard: View {
         let c = snapshot.firmwareId.map { Look.colour(for: $0) } ?? Theme.accent
         HStack(spacing: 14) {
             if let id = snapshot.firmwareId {
-                HubImage(url: HubAPI.url("img/\(id).png"), tint: c).frame(width: 72, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                HubImage(url: catalog.firmware(id: id)?.imageURL, tint: c).frame(width: 72, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(c.opacity(0.15)).frame(width: 72, height: 56)
@@ -89,7 +89,7 @@ struct SnapshotCard: View {
 
     @ViewBuilder private func chips(tint c: Color) -> some View {
         if snapshot.hasPackage {
-            Chip(text: catalog.packageIsUnconfirmed(in: snapshot) ? "firmware (unconfirmed)" : snapshot.packageExact ? "firmware" : "firmware (hub's version)", icon: "shippingbox", tint: c)
+            Chip(text: catalog.packageIsUnconfirmed(in: snapshot) ? "firmware (unconfirmed)" : snapshot.packageExact ? "firmware" : "firmware (listed version)", icon: "shippingbox", tint: c)
         }
         if snapshot.hasArchive { Chip(text: "music \(ByteCountFormatter.string(fromByteCount: Int64(snapshot.archiveBytes ?? 0), countStyle: .file))", icon: "music.note", tint: Theme.ok) }
     }
@@ -131,7 +131,7 @@ struct SnapshotDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let id = snapshot.firmwareId {
-                    HubImage(url: HubAPI.url("img/\(id).png"), tint: c, wide: Look.wide.contains(id)).frame(height: 160).frame(maxWidth: .infinity).clipped()
+                    HubImage(url: catalog.firmware(id: id)?.imageURL, tint: c, wide: Look.wide.contains(id)).frame(height: 160).frame(maxWidth: .infinity).clipped()
                         .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                 }
                 VStack(alignment: .leading, spacing: 6) {
@@ -246,7 +246,7 @@ struct SnapshotDetailView: View {
 
 
 /// This backup's identity can't name its firmware and the device did not say, so the user chooses. The package comes from
-/// its maker's release (or this phone), checked against the hub's list.
+/// its maker's release (or this phone), checked against the firmware list.
 struct FirmwareChoiceView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(DeviceController.self) private var device
@@ -257,10 +257,10 @@ struct FirmwareChoiceView: View {
     var body: some View {
         // installed with this app before this backup was made: a later install says nothing about what was on it then
         let last = library.history.first { $0.success && $0.identityAfter == snapshot.identity && $0.date <= snapshot.date }?.firmwareId
-        let choices = firmwares.filter { !$0.needsOwnInstaller && ($0.hasMakerDownload || PackageStore.shared.isCached($0)) }
+        let choices = firmwares.filter { !$0.needsOwnInstaller && $0.share && ($0.hasMakerDownload || PackageStore.shared.isCached($0)) }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("\(firmwares.count > 1 ? "Several firmwares" : firmwares.first?.name ?? "A firmware") can report \(snapshot.identity). Choose what was on your FM-1 when you made this backup, and its package, from its maker's release, goes into the backup. The hub lists only each firmware's newest version.")
+                Text("\(firmwares.count > 1 ? "Several firmwares" : firmwares.first?.name ?? "A firmware") can report \(snapshot.identity). Choose what was on your FM-1 when you made this backup, and its package, from its maker's release, goes into the backup. The list has only each firmware's newest version.")
                     .font(.system(size: 14)).foregroundStyle(Theme.textDim)
                 if let said = snapshot.reportedName, !Firmware.saidName(said, among: firmwares, identity: snapshot.identity).isEmpty {
                     Text("It called itself “\(said)”.").font(.system(size: 14, weight: .semibold, design: .rounded))
@@ -314,7 +314,7 @@ struct AttachPackageView: View {
         VStack(alignment: .leading, spacing: 8) {
             if !snapshot.hasPackage {
                 Label("No firmware package in this backup", systemImage: "shippingbox").font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(Theme.warn)
-                Text(snapshot.packageNote ?? "The FM-1 reported \(snapshot.identity), and no package with that identity could be found in the hub's list, on this phone or among the makers' releases.")
+                Text(snapshot.packageNote ?? "The FM-1 reported \(snapshot.identity), and no package with that identity could be found in the firmware list, on this phone or among the makers' releases.")
                     .font(.system(size: 13)).foregroundStyle(Theme.textDim)
             }
             Button { importing = true } label: { Label("Pick its .fwsc from Files", systemImage: "folder") }.buttonStyle(SecondaryButtonStyle())

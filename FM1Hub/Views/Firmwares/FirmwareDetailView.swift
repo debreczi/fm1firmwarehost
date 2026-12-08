@@ -49,6 +49,11 @@ struct FirmwareDetailView: View {
                     if firmware.needsOwnInstaller, let u = firmware.install.flatMap(URL.init) {
                         Link(destination: u) { Label("Install with its own installer", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         Text("This firmware is installed by its maker's own page: the package alone is not all of it.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                    } else if !firmware.share {
+                        if let u = firmware.makerPage {
+                            Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
+                        }
+                        Text("Its maker asks that it is not shared. This app shows its maker's page only.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
                     } else if !firmware.hasMakerDownload, !PackageStore.shared.isCached(firmware) {
                         if let u = firmware.makerPage {
                             Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
@@ -58,11 +63,14 @@ struct FirmwareDetailView: View {
                         Button { ask() } label: { Label(onDevice ? "Install again" : "Install on the FM-1", systemImage: "bolt.fill") }
                             .buttonStyle(PrimaryButtonStyle(tint: c)).disabled(device.isBusy)
                     }
-                    if firmware.hasMakerDownload || PackageStore.shared.isCached(firmware) {
+                    if firmware.share && (firmware.hasMakerDownload || PackageStore.shared.isCached(firmware)) {
                         Button { save() } label: {
                             Label(PackageStore.shared.isCached(firmware) ? "Package saved for offline use" : (saving ? "Saving…" : "Save package for offline use"), systemImage: PackageStore.shared.isCached(firmware) ? "checkmark.circle" : "arrow.down.circle")
                         }
                         .buttonStyle(SecondaryButtonStyle()).disabled(saving || PackageStore.shared.isCached(firmware))
+                    }
+                    if catalog.isRevoked(firmware) {
+                        Label("The list marks this package as withdrawn.", systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Theme.warn)
                     }
                     if !saveMessage.isEmpty { Text(saveMessage).font(.system(size: 12)).foregroundStyle(Theme.textDim) }
                 }
@@ -74,9 +82,7 @@ struct FirmwareDetailView: View {
                         Divider().overlay(Theme.stroke)
                         FactRow(label: "Released", value: firmware.date?.dayText ?? "–")
                         Divider().overlay(Theme.stroke)
-                        FactRow(label: "On the hub", value: firmware.added?.dayText ?? "–")
-                        Divider().overlay(Theme.stroke)
-                        FactRow(label: "Installs", value: firmware.installs.map { "\($0.formatted()) via the hub" } ?? "–")
+                        FactRow(label: "In the list since", value: firmware.added?.dayText ?? "–")
                         Divider().overlay(Theme.stroke)
                         FactRow(label: "Stars", value: firmware.stars.map { $0.formatted() } ?? "–")
                         Divider().overlay(Theme.stroke)
@@ -113,7 +119,6 @@ struct FirmwareDetailView: View {
                         if let u = firmware.play.flatMap(URL.init) { LinkRow(icon: "play.circle", title: "Play in the browser", url: u) }
                         if let u = firmware.cheat.flatMap(URL.init) { LinkRow(icon: "doc.text", title: "Cheat sheet", url: u) }
                         if let u = firmware.talk.flatMap(URL.init) { LinkRow(icon: "bubble.left.and.bubble.right", title: "Feedback to the maker", url: u) }
-                        LinkRow(icon: "building.columns", title: "On the Firmware Hub", url: HubAPI.url("#\(firmware.id)"))
                     }
                     .padding(.horizontal, 14)
                     .card()

@@ -173,7 +173,7 @@ enum FM1Error: LocalizedError {
         }
     }
 
-    /// What to do next, as the hub says it.
+    /// What to do next.
     var hint: String {
         switch self {
         case .notFound: return "Plug the FM-1 in by USB, close other MIDI apps, then try again."
@@ -181,7 +181,7 @@ enum FM1Error: LocalizedError {
         case .lost, .stopped: return "Replug the USB cable and press Install again: the device stays in update mode until it is finished."
         case .noRequests: return "Replug the USB cable and press Install again."
         case .noReturn: return "Power-cycle the FM-1. If it does not start, hold OCT− while switching it on and install again."
-        case .stuck: return "A newer FM-1 stuck like this needs a computer: the hub's rescue page shows how. Otherwise, replug the USB cable and press Install again."
+        case .stuck: return "A newer FM-1 stuck like this needs a computer: the rescue page shows how. Otherwise, replug the USB cable and press Install again."
         case .several: return "Unplug the other FM-1s, or disconnect this one's Bluetooth or other-app connection, then try again."
         case .cancelled, .package, .model, .mismatch, .badRequest, .foreign, .protocolError, .midi, .backup, .chipCheck: return ""
         }
@@ -189,7 +189,7 @@ enum FM1Error: LocalizedError {
 
     /// A page that helps with this failure.
     var helpURL: URL? {
-        if case .stuck = self { return HubAPI.rescue }
+        if case .stuck = self { return ListAPI.rescue }
         return nil
     }
 }

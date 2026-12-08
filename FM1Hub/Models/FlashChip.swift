@@ -25,7 +25,7 @@ enum FlashChip {
     static func hex(_ id: UInt32) -> String { String(format: "0x%06X", id) }
 }
 
-/// Which chips a package works on, as the hub's catalogue says (its `chip` field, which the hub reads from each
+/// Which chips a package works on, as the list says (its `chip` field, read from each
 /// package), or as the app knows of M-VAVE's own firmware.
 enum ChipSupport: String, Codable, Hashable {
     /// "Every FM-1, the newer chip too."
@@ -36,10 +36,10 @@ enum ChipSupport: String, Codable, Hashable {
     case old
     /// M-VAVE's own firmware: newer FM-1s ship with it.
     case official
-    /// Not in the catalogue (an older version, a file), or the catalogue says nothing.
+    /// Not in the list (an older version, a file), or the list says nothing.
     case unknown
 
-    /// The catalogue's value; anything the app doesn't know is unknown.
+    /// The list's value; anything the app doesn't know is unknown.
     init(catalogValue: String?) {
         switch catalogValue?.lowercased() {
         case "new": self = .new
@@ -90,7 +90,7 @@ enum ChipWarning: Equatable, Hashable {
 enum ChipVerdict: Equatable, Hashable {
     case install
     case warn(ChipWarning)
-    /// The FM-1 reported a chip this firmware doesn't support: never installed (the hub's terms for apps say the same).
+    /// The FM-1 reported a chip this firmware doesn't support: never installed.
     case refused(UInt32)
 }
 

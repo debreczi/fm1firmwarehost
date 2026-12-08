@@ -68,10 +68,10 @@ struct PendingUpdate: Codable, Hashable {
     var date = Date.nowToTheSecond
     var product: String             // the identity the package reports, "FM-1_904"
     var sha256: String              // the exact package: Resume accepts no other build
-    var firmwareId: String?         // the hub's id, when the package came from the catalogue
+    var firmwareId: String?         // the list's id, when the package came from the list
     var name: String
     var version: String
-    var usesStockLoader: Bool       // the official loader writes this one, not the hub's
+    var usesStockLoader: Bool       // the official loader writes this one, not the app's
     var source: InstallSource
     /// What the device reported just before the attempt, when the app knew. Reconciling a finished update later
     /// depends on it: see `isFinished(by:)`.
@@ -104,7 +104,7 @@ struct Snapshot: Codable, Identifiable, Hashable {
     var date = Date.nowToTheSecond
     var name: String
     var identity: String                // what the device reported, "FM-1_900"
-    var firmwareId: String?             // the hub's id when known
+    var firmwareId: String?             // the list's id when known
     var firmwareName: String            // "Felucca" or "another firmware (FM-1_123)"
     var version: String?
     var product: String?                // the package identity, when a package is stored

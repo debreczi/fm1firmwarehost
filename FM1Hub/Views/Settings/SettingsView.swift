@@ -39,34 +39,28 @@ struct SettingsView: View {
                 Section {
                     LabeledContent("Packages", value: ByteCountFormatter.string(fromByteCount: cacheSize, countStyle: .file))
                     LabeledContent("Backups", value: ByteCountFormatter.string(fromByteCount: library.snapshotsSize(), countStyle: .file))
-                    LabeledContent("Catalogue", value: catalog.updated ?? "–")
+                    LabeledContent("Firmware list", value: catalog.updated.map(\.dayText) ?? "–")
                     if let e = catalog.error { Text(e).font(.system(size: 13)).foregroundStyle(Theme.warn) }
-                    TimelineView(.everyMinute) { _ in
-                        LabeledContent("Next refresh", value: catalog.nextFetchText ?? "now")
-                    }
                     Button("Delete the package cache", role: .destructive) { confirmClear = true }
-                    TimelineView(.everyMinute) { _ in
-                        Button("Refresh the catalogue") { Task { await catalog.refresh() } }
-                            .disabled(catalog.loading || !catalog.isDue)
-                    }
-                } header: { Text("Storage") } footer: { Text("The app reads the hub's firmware list at most once a day, as The Firmware Hub asks. Backups are never deleted here: each has its own Delete button. Everything lives on this iPhone; nothing is sent anywhere, there is no account.") }
+                    Button("Refresh the firmware list") { Task { await catalog.refresh(force: true) } }
+                        .disabled(catalog.loading)
+                } header: { Text("Storage") } footer: { Text("The app reads the firmware list when it opens and its copy is older than 6 hours, and when you pull to refresh. Backups are never deleted here: each has its own Delete button. Everything lives on this iPhone; nothing is sent anywhere, there is no account.") }
 
                 Section {
                     LinkRow(icon: "exclamationmark.bubble", title: "Send feedback or report a problem", url: URL(string: "https://torindrax.com/Issues/fm-1-hub")!)
-                    LinkRow(icon: "building.columns", title: "The Firmware Hub (the firmware list)", url: HubAPI.site)
-                    LinkRow(icon: "book", title: "Knowledge base (install, rescue, backups)", url: HubAPI.knowledgeBase)
-                    LinkRow(icon: "person.2", title: "Wall of creators", url: HubAPI.creatorsPage)
-                    LinkRow(icon: "arrow.down.circle", title: "M-VAVE downloads (official firmware)", url: HubAPI.stockDownload)
-                    LinkRow(icon: "chevron.left.forwardslash.chevron.right", title: "This app on GitHub", url: HubAPI.appRepository)
+                    LinkRow(icon: "building.columns", title: "About the firmware list", url: ListAPI.about)
+                    LinkRow(icon: "lifepreserver", title: "Rescue a stuck FM-1", url: ListAPI.rescue)
+                    LinkRow(icon: "arrow.down.circle", title: "M-VAVE downloads (official firmware)", url: ListAPI.stockDownload)
+                    LinkRow(icon: "chevron.left.forwardslash.chevron.right", title: "This app on GitHub", url: ListAPI.appRepository)
                 } header: { Text("Links") }
 
                 Section {
-                    HubCredit()
-                    Text("FM-1 Hub for iPhone is an independent app, not The Firmware Hub. It shows the hub's firmware list on your phone and installs firmwares over USB with the same update protocol the hub and M-VAVE's updater use. Each firmware from the hub's list comes from its maker's GitHub release and must match the SHA-256 the hub lists before anything is written. M-VAVE's V15 comes from M-VAVE's own repository on GitHub, their latest firmware from their download server.")
-                    Text("Every firmware is its author's work and responsibility. Neither the hub nor this app reviews what a firmware does. Flashing can leave a device needing a rescue: read the knowledge base first and keep the official V15 at hand.")
-                    Text("The update and backup protocol code in this app is a port of GPL-3.0 code by Leo Kuroshita (Hügelton Instruments) from the hub's installer and the Felucca web editor, and as carried on in the SLOOP web editor. The app is therefore distributed under the GPL-3.0 too.")
+                    ListCredit()
+                    Text("FM-1 Hub for iPhone is an independent app. It shows a signed firmware list on your phone and installs firmwares over USB with the same update protocol M-VAVE's updater uses. Each firmware comes from its maker's GitHub release and must match the SHA-256 in the list before anything is written. M-VAVE's V15 comes from M-VAVE's own repository on GitHub, their latest firmware from their download server.")
+                    Text("Every firmware is its author's work and responsibility. This app does not review what a firmware does or test it. Flashing can leave a device needing a rescue: see the rescue page first and keep the official V15 at hand.")
+                    Text("The update and backup protocol code in this app is a port of GPL-3.0 code by Leo Kuroshita (Hügelton Instruments) from his FM-1 firmware installer and the Felucca web editor, and as carried on in the SLOOP web editor. The app is therefore distributed under the GPL-3.0 too.")
                     Text("FM-1 Hub for iPhone · Copyright (C) 2026 Janos Debreczi. This program comes with ABSOLUTELY NO WARRANTY. It is free software, and you are welcome to redistribute it under the GNU General Public License version 3; the licence and the complete source are in the repository linked above.")
-                } header: { Text("About") } footer: { Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")) · not affiliated with M-VAVE or The Firmware Hub") }
+                } header: { Text("About") } footer: { Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")) · not affiliated with M-VAVE") }
                 .font(.footnote)
                 .foregroundStyle(Theme.textDim)
             }

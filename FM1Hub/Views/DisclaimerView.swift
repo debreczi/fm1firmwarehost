@@ -10,7 +10,7 @@ struct DisclaimerView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Label("Use at your own risk", systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 26, weight: .bold, design: .rounded))
-                    Text("Installing firmware can leave your FM-1 not working any more. The makers of this app take no responsibility for any damage to your device, and are not associated with M-VAVE or The Firmware Hub.")
+                    Text("Installing firmware can leave your FM-1 not working any more. The makers of this app take no responsibility for any damage to your device, and are not associated with M-VAVE.")
                         .font(.system(size: 17))
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Only continue if you understand and accept this.")

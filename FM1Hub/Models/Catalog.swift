@@ -1,6 +1,7 @@
+import CryptoKit
 import Foundation
 
-/// One firmware of the hub's catalogue (catalog.json "firmwares").
+/// One entry of the signed firmware list ("firmwares").
 struct Firmware: Codable, Identifiable, Hashable {
     let id: String
     let name: String
@@ -20,7 +21,7 @@ struct Firmware: Codable, Identifiable, Hashable {
     let site: String?
     let source: String?
     let release: String?
-    /// The GitHub id of the release file the hub took the package from, then its date: "707958195 2026-11-04T02:36:31Z".
+    /// The GitHub id of the release file the package is, then its date: "707958195 2026-11-04T02:36:31Z".
     let asset: String?
     let editor: String?
     let play: String?
@@ -36,8 +37,12 @@ struct Firmware: Codable, Identifiable, Hashable {
     let stars: Int?
     let installs: Int?
     let hid: HID?
-    /// Which flash chips it works on, as the hub reads it from the package: "new", "any" or "old".
+    /// Which flash chips it works on, as read from the package: "new", "any" or "old".
     let chip: String?
+    /// false: its maker does not allow sharing it. The app then shows its maker's page only. Absent means true.
+    let share: Bool
+    /// Its picture, relative to the list's folder ("img/<id>.webp").
+    let img: String?
 
     struct HID: Codable, Hashable {
         let keyboard: Bool?
@@ -47,7 +52,7 @@ struct Firmware: Codable, Identifiable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, author, version, what, kind, ambient, vintage, beta, pkg, product, size, sha256, ident, repo, site, source,
-             release, asset, editor, play, cheat, talk, install, loader, lic, tag, date, added, published, stars, installs, hid, chip
+             release, asset, editor, play, cheat, talk, install, loader, lic, tag, date, added, published, stars, installs, hid, chip, share, img
     }
 
     init(from decoder: Decoder) throws {
@@ -87,6 +92,8 @@ struct Firmware: Codable, Identifiable, Hashable {
         installs = try? c.decodeIfPresent(Int.self, forKey: .installs)
         hid = try? c.decodeIfPresent(HID.self, forKey: .hid)
         chip = try? c.decodeIfPresent(String.self, forKey: .chip)
+        share = (try? c.decode(Bool.self, forKey: .share)) ?? true
+        img = try? c.decodeIfPresent(String.self, forKey: .img)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -104,26 +111,33 @@ struct Firmware: Codable, Identifiable, Hashable {
         try c.encodeIfPresent(tag, forKey: .tag); try c.encodeIfPresent(date, forKey: .date); try c.encodeIfPresent(added, forKey: .added)
         try c.encodeIfPresent(published, forKey: .published); try c.encodeIfPresent(stars, forKey: .stars); try c.encodeIfPresent(installs, forKey: .installs)
         try c.encodeIfPresent(hid, forKey: .hid); try c.encodeIfPresent(chip, forKey: .chip)
+        try c.encode(share, forKey: .share); try c.encodeIfPresent(img, forKey: .img)
     }
 
-    /// Which flash chips this package works on. The hub's catalogue lists only each firmware's newest version, so this
+    /// Which flash chips this package works on. The list carries only each firmware's newest version, so this
     /// is for this very package (by its SHA-256), not for other versions of the firmware.
     var chipSupport: ChipSupport { ChipSupport(catalogValue: chip) }
 
     /// The kinds a filter can tick: the type(s), plus "ambient" and "vintage" when they hold.
     var allKinds: [String] { kinds + (ambient ? ["ambient"] : []) + (vintage ? ["vintage"] : []) }
     var isDevOnly: Bool { allKinds == ["dev"] }
-    /// Installed by its own installer, not by the hub's protocol (the package alone is not all of it).
+    /// Installed by its own installer, not by this app's protocol (the package alone is not all of it).
     var needsOwnInstaller: Bool { install != nil && !(install ?? "").isEmpty }
     /// Written by M-VAVE's own loader (a firmware built on the official V15).
     var usesStockLoader: Bool { loader == "mvave" }
-    var imageURL: URL { HubAPI.url("img/\(id).png") }
+    /// Its picture: `img` resolved against the list's folder, on the list's own host. None without one.
+    var imageURL: URL? {
+        guard let img, !img.isEmpty, let u = URL(string: img, relativeTo: ListAPI.listBase)?.absoluteURL,
+              u.scheme == "https", u.host == ListAPI.listBase.host else { return nil }
+        return u
+    }
 
-    /// Where the app downloads this package, in the order it tries them: from its maker's GitHub release, never from
-    /// the hub, whose terms for apps ask that (thefirmwarehub.com/kb/#catalog). A full download link first, as GitHub's
-    /// API allows only 60 requests an hour from one network; then the release file by its id; then the release's .fwsc
-    /// of the listed size. The SHA-256 the hub lists is checked whatever the source.
+    /// Where the app downloads this package, in the order it tries them: from its maker's GitHub release. A full
+    /// download link first, as GitHub's API allows only 60 requests an hour from one network; then the release file by
+    /// its id; then the release's .fwsc of the listed size. The listed SHA-256 is checked whatever the source. None
+    /// when its maker does not allow sharing it.
     var makerDownloads: [MakerDownload] {
+        guard share else { return [] }
         var out: [MakerDownload] = []
         if let u = URL(string: pkg), u.scheme == "https", u.host?.lowercased() == "github.com",
            u.pathComponents.count >= 7, u.pathComponents[3] == "releases", u.pathComponents[4] == "download" {
@@ -131,7 +145,7 @@ struct Firmware: Codable, Identifiable, Hashable {
         }
         let page = Firmware.gitHubRelease(release)
         if let id = assetID, let r = page?.repo ?? repo, Firmware.isRepoName(r) {
-            out.append(.asset(HubAPI.gitHubAsset(repo: r, id: id)))
+            out.append(.asset(ListAPI.gitHubAsset(repo: r, id: id)))
         }
         if let page, let tag = page.tag { out.append(.release(repo: page.repo, tag: tag)) }
         return out
@@ -188,8 +202,8 @@ struct Firmware: Codable, Identifiable, Hashable {
     static let anyIdentity = "FM-1_\\d{3,8}"
 
     /// The firmware a device's own words name, among those sharing its identity. Only name and version together count:
-    /// a firmware built on another can keep that one's name with its own base version ("SLOOP 2.4.1"). What the hub adds
-    /// after a dash is not in the firmware's words: the hub's MYCELIUM 1.0-test says "MYCELIUM 1.0".
+    /// a firmware built on another can keep that one's name with its own base version ("SLOOP 2.4.1"). What the list adds
+    /// after a dash is not in the firmware's words: the listed MYCELIUM 1.0-test says "MYCELIUM 1.0".
     static func named(_ reported: String?, among all: [Firmware]) -> Firmware? {
         guard let said = reported.map({ EditorInfo.plain($0).trimmingCharacters(in: .whitespaces).lowercased() }), !said.isEmpty else { return nil }
         let hits = all.filter {
@@ -239,8 +253,8 @@ struct Firmware: Codable, Identifiable, Hashable {
     }
 }
 
-/// M-VAVE's official V15 as the hub lists it (catalog.json "stock"). The app downloads it from M-VAVE's own repository
-/// (`HubAPI.stockV15`), and accepts only the exact file.
+/// M-VAVE's official V15 as the list gives it ("stock", when present). The app downloads it from M-VAVE's own repository
+/// (`ListAPI.stockV15`), and accepts only the exact file.
 struct StockFirmware: Codable, Hashable {
     let pkg: String
     let sha256: String
@@ -252,40 +266,109 @@ struct StockFirmware: Codable, Hashable {
     let source: String?
 }
 
-/// Where a catalogue package comes from (`Firmware.makerDownload`).
+/// Where a listed package comes from (`Firmware.makerDownload`).
 enum MakerDownload: Equatable {
-    /// The release file the hub names by its GitHub id.
+    /// The release file named by its GitHub id.
     case asset(URL)
-    /// A file on a GitHub release, named in full by the catalogue.
+    /// A file on a GitHub release, named in full by the list.
     case direct(URL)
-    /// A GitHub release the catalogue names by its tag only: the package is its .fwsc of the listed size and SHA-256.
+    /// A GitHub release the list names by its tag only: the package is its .fwsc of the listed size and SHA-256.
     case release(repo: String, tag: String)
     /// No GitHub release the app can read: its maker's page has it.
     case none
 }
 
-struct Creator: Codable, Hashable {
-    let login: String?
-    let avatar: String?
-    let youtube: String?
+/// A package found unsafe after it was listed ("revoked").
+struct Revoked: Codable, Hashable {
+    let sha256: String
+    let reason: String?
 }
 
+/// The JSON of the signed list. Everything but `firmwares` can be missing.
 struct Catalog: Codable {
+    let format: Int?
+    let seq: Int?
+    let generated: String?
+    let licence: String?
+    let credit: String?
     let updated: String?
     let firmwares: [Firmware]
     let stock: StockFirmware?
-    let creators: [String: Creator]?
+    let revoked: [Revoked]?
 }
 
-enum HubAPI {
-    static let base = URL(string: "https://thefirmwarehub.com/")!
-    static let catalog = URL(string: "https://thefirmwarehub.com/catalog.json")!
-    static let site = URL(string: "https://thefirmwarehub.com/")!
-    static let knowledgeBase = URL(string: "https://thefirmwarehub.com/kb/")!
-    static let creatorsPage = URL(string: "https://thefirmwarehub.com/creators/")!
-    static let submit = URL(string: "https://thefirmwarehub.com/submit/")!
+/// The signed list file: line 1 is the base64 ed25519 signature over everything after the first newline, which is the JSON.
+enum ListFile {
+    /// The keys the app accepts, as base64 raw ed25519 public keys. A new key can ship before the old one is retired.
+    static let publicKeys = ["1PKPTF7YISifEEsBB701yFsqTv21w7rrZhXJA5u9b5Q="]
+    static let supportedFormat = 1
+
+    enum Failure: Error, Equatable {
+        /// no first line, or it is not a 64-byte base64 signature
+        case malformed
+        /// no accepted key signed these bytes
+        case badSignature
+        /// the JSON is not a list
+        case unreadable
+        /// a format this version does not know
+        case unsupportedFormat
+        /// a `seq` below the highest accepted
+        case older
+
+        var text: String {
+            switch self {
+            case .malformed, .badSignature, .unreadable: return "The firmware list could not be verified. The app keeps the last good one."
+            case .unsupportedFormat: return "The firmware list is in a form this version can't read. The app keeps the last good one."
+            case .older: return "The firmware list offered is older than the one in use. The app keeps the one in use."
+            }
+        }
+    }
+
+    /// The JSON bytes, when one of `keys` signed them.
+    static func verified(_ file: Data, keys: [String]) throws -> Data {
+        guard let newline = file.firstIndex(of: 0x0A) else { throw Failure.malformed }
+        let first = String(decoding: file[file.startIndex..<newline], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let signature = Data(base64Encoded: first), signature.count == 64 else { throw Failure.malformed }
+        let body = Data(file[file.index(after: newline)...])
+        for k in keys {
+            guard let raw = Data(base64Encoded: k), let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw) else { continue }
+            if key.isValidSignature(signature, for: body) { return body }
+        }
+        throw Failure.badSignature
+    }
+
+    /// Verifies and decodes a list file. `highestSeq`: the highest `seq` accepted before; a lower one is refused.
+    static func read(_ file: Data, keys: [String] = publicKeys, highestSeq: Int = 0) throws -> Catalog {
+        let json = try verified(file, keys: keys)
+        struct Head: Decodable { let format: Int? }
+        guard let head = try? JSONDecoder().decode(Head.self, from: json) else { throw Failure.unreadable }
+        guard head.format == supportedFormat else { throw Failure.unsupportedFormat }
+        guard let list = try? JSONDecoder().decode(Catalog.self, from: json) else { throw Failure.unreadable }
+        guard let seq = list.seq else { throw Failure.unreadable }
+        guard seq >= highestSeq else { throw Failure.older }
+        return list
+    }
+}
+
+/// When the app reads the list: on launch and coming back to the front when its copy is older than 6 hours, and on pull to refresh.
+enum ListRefresh {
+    static let maxAge: TimeInterval = 6 * 3600
+
+    /// No copy, one older than `maxAge`, or a read time in the future (the clock was set back).
+    static func isStale(_ fetchedAt: Date?, now: Date) -> Bool {
+        guard let fetchedAt else { return true }
+        let age = now.timeIntervalSince(fetchedAt)
+        return age >= maxAge || age < 0
+    }
+}
+
+enum ListAPI {
+    /// The list's folder: the signed file and the pictures are in it.
+    static let listBase = URL(string: "https://torindrax.com/FM1Hub/list/v1/")!
+    static let list = URL(string: "https://torindrax.com/FM1Hub/list/v1/firmwares.signed")!
+    static let about = URL(string: "https://torindrax.com/FM1Hub/about/")!
     /// Getting a stuck FM-1 back from a computer, and how to read its flash chip there.
-    static let rescue = URL(string: "https://thefirmwarehub.com/tools/rescue/")!
+    static let rescue = URL(string: "https://torindrax.com/FM1Hub/rescue/")!
     static let stockDownload = URL(string: "https://www.m-vave.com/download")!
     /// M-VAVE's current official FM-1 firmware, the file behind "PC Firmware > FM-1" on m-vave.com/download.
     static let officialLatest = URL(string: "https://yms-file-store.oss-cn-hongkong.aliyuncs.com/software/firmware/FM-1.fwsc")!
@@ -294,12 +377,11 @@ enum HubAPI {
     /// A release file by its id; asked with Accept: application/octet-stream, GitHub sends the file itself.
     static func gitHubAsset(repo: String, id: String) -> URL { URL(string: "https://api.github.com/repos/\(repo)/releases/assets/\(id)")! }
     static func gitHubRelease(repo: String, tag: String) -> URL { URL(string: "https://api.github.com/repos/\(repo)/releases/tags/\(pathSegment(tag))")! }
-    /// M-VAVE's V15 where M-VAVE publish it (m-vave/fm1_open, Apache-2.0), at the commit the hub names as its source.
+    /// M-VAVE's V15 where M-VAVE publish it (m-vave/fm1_open, Apache-2.0), at a pinned commit.
     static let stockV15 = URL(string: "https://raw.githubusercontent.com/m-vave/fm1_open/b178ac43c25f010c60a878056fb5331fe693fd62/sdk/firmware/FM-1_015.fwsc")!
     static let appRepository = URL(string: "https://github.com/debreczi/fm1firmwarehost")!
 
-    /// Who asks: sent with the list, the package and the release requests (not with pictures). The hub's terms ask apps
-    /// to say who they are.
+    /// Who asks: sent with the list, the package and the release requests (not with pictures).
     static let userAgent: String = {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
@@ -307,24 +389,16 @@ enum HubAPI {
         return "FM1Hub-iOS/\(version) (build \(build); +https://github.com/debreczi/fm1firmwarehost)"
     }()
 
-    /// The credit The Firmware Hub asks for wherever its list is shown, its licence, and what this app changes.
-    static let credit = "Firmware list: The Firmware Hub – thefirmwarehub.com"
-    static let listLicence = URL(string: "https://creativecommons.org/licenses/by/4.0/")!
-    static let listChanges = "Changes: this app's own layout, search, filters and safety labels."
+    /// The credit line, shown wherever the list is shown; it links to `about`.
+    static let credit = "Firmware list: FM-1 Hub · CC BY 4.0"
 
     /// A path segment with everything but letters, digits and -._~ percent-encoded (a tag can hold a slash or a +).
     static func pathSegment(_ s: String) -> String {
         s.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? s
     }
-
-    static func url(_ path: String) -> URL {
-        if let u = URL(string: path), u.scheme != nil { return u }
-        let p = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        return URL(string: p, relativeTo: base)?.absoluteURL ?? base
-    }
 }
 
-/// The filter groups, as the hub lays them out.
+/// The filter groups.
 struct KindGroup: Identifiable {
     let id: String
     let title: String
@@ -348,11 +422,10 @@ enum Kinds {
 }
 
 enum SortOrder: String, CaseIterable, Identifiable {
-    case installs, newest, added, name, stars
+    case newest, added, name, stars
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .installs: return "Most installed"
         case .newest: return "Newest release"
         case .added: return "Recently added"
         case .name: return "Name"

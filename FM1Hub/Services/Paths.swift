@@ -11,10 +11,9 @@ enum Paths {
     }
     static var packages: URL { ensure(documents.appendingPathComponent("Packages", isDirectory: true)) }
     static var snapshots: URL { ensure(documents.appendingPathComponent("Snapshots", isDirectory: true)) }
-    /// Application Support, not Caches: iOS empties Caches when space runs low, and the hub's list is read at most once
-    /// a day, so a lost copy would leave the app without a list until the next read.
+    /// The signed list file as read. Application Support, not Caches: iOS empties Caches when space runs low.
     static var catalogCache: URL {
-        ensure(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]).appendingPathComponent("catalog.json")
+        ensure(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]).appendingPathComponent("firmwares.signed")
     }
 
     @discardableResult

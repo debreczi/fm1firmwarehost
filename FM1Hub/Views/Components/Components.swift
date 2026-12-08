@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A firmware's picture from the hub (its own screen), with a tinted placeholder.
+/// A firmware's picture (its own screen), with a tinted placeholder.
 struct HubImage: View {
     let url: URL?
     let tint: Color

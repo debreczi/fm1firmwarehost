@@ -29,7 +29,7 @@ final class FlashChipTests: XCTestCase {
         XCTAssertEqual(v(newer, .any), .install)
         XCTAssertEqual(v(newer, .official), .install, "newer FM-1s ship with M-VAVE's firmware")
         XCTAssertEqual(v(newer, .unknown), .warn(.newerChipUnknownPackage), "a warning, never a refusal")
-        XCTAssertEqual(v(newer, .old), .refused(FlashChip.newer), "never installed: the hub's terms for apps say the same")
+        XCTAssertEqual(v(newer, .old), .refused(FlashChip.newer), "never installed")
     }
 
     func testAThirdChip() {

@@ -24,7 +24,7 @@ final class FM1ErrorTests: XCTestCase {
         XCTAssertTrue(FM1Error.chipCheck("").nothingWritten, "the flash chip check stops before the first byte")
         XCTAssertFalse(FM1Error.noRequests("").nothingWritten, "as a stopped step 1")
         XCTAssertFalse(FM1Error.stuck("").nothingWritten)
-        XCTAssertEqual(FM1Error.stuck("").helpURL, HubAPI.rescue, "a stuck FM-1 needs a computer")
+        XCTAssertEqual(FM1Error.stuck("").helpURL, ListAPI.rescue, "a stuck FM-1 needs a computer")
         XCTAssertNil(FM1Error.noRequests("").helpURL)
     }
 
