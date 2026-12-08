@@ -77,26 +77,14 @@ final class PackageStore {
         }
     }
 
-    /// Saved for this firmware: under its name, or a file with its hash (from before the list's ids changed).
+    /// Saved for this firmware: a file under its name, or one whose name ends in its hash's first 8 digits (kept from a
+    /// picked file, or saved before the list's ids changed). Names only: nothing is read, so a view can ask. `package(for:)`
+    /// checks the file's real hash before it is used.
     func isCached(_ f: Firmware) -> Bool {
-        FileManager.default.fileExists(atPath: localURL(for: f).path) || cachedHashes().contains(f.sha256.lowercased())
+        if FileManager.default.fileExists(atPath: localURL(for: f).path) { return true }
+        let tail = "-\(f.sha256.lowercased().prefix(8)).fwsc"
+        return cachedFiles().contains { $0.lastPathComponent.lowercased().hasSuffix(tail) }
     }
-
-    private var hashMemo: Set<String>?
-
-    /// The SHA-256 of every package file in the cache, worked out once and again after the cache changes.
-    private func cachedHashes() -> Set<String> {
-        withdrawnLock.lock(); let memo = hashMemo; withdrawnLock.unlock()
-        if let memo { return memo }
-        var out = Set<String>()
-        for u in cachedFiles() {
-            if let d = try? Data(contentsOf: u), d.count <= PackageStore.maxPackageBytes { out.insert(FWSCPackage.sha256Hex(d).lowercased()) }
-        }
-        withdrawnLock.lock(); hashMemo = out; withdrawnLock.unlock()
-        return out
-    }
-
-    private func cacheChanged() { withdrawnLock.lock(); hashMemo = nil; withdrawnLock.unlock() }
 
     // MARK: The makers
 
@@ -143,7 +131,6 @@ final class PackageStore {
                 guard p.sha256 == f.sha256 else { problem = "The package on \(f.name)'s release does not match the list (SHA-256). Nothing was written."; changed = true; continue }
                 guard p.product == f.product else { problem = "The package identity is \(p.product), the list says \(f.product). Nothing was written."; changed = true; continue }
                 try? data.write(to: url, options: .atomic)
-                cacheChanged()
                 return p
             } catch FM1Error.cancelled {
                 throw FM1Error.cancelled
@@ -307,7 +294,6 @@ final class PackageStore {
         if let there = try? Data(contentsOf: url), FWSCPackage.sha256Hex(there) == p.sha256 { return url }
         do {
             try Data(p.bytes).write(to: url, options: .atomic)
-            cacheChanged()
         } catch {
             throw FM1Error.package("The package could not be stored on the phone (\(error.localizedDescription)). Free some space and try again.")
         }
@@ -519,7 +505,6 @@ final class PackageStore {
 
     func clearCache() {
         for u in cachedFiles() { try? FileManager.default.removeItem(at: u) }
-        cacheChanged()
         // that answer's file is gone with them: the next check must not be skipped
         UserDefaults.standard.removeObject(forKey: Self.officialCheckedAtKey)
         UserDefaults.standard.removeObject(forKey: Self.officialCheckedProductKey)

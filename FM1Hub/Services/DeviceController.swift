@@ -931,7 +931,8 @@ final class DeviceController {
         let found = await findPackage(for: dev.identity.text, who: who, ambiguous: ambiguous)
         if Task.isCancelled { throw FM1Error.cancelled }   // not "no package found", which is what a cancelled search looks like
         if let (pkg, from) = found {
-            try storePackage(pkg, in: &s, confirmed: named && (from == "list" || (from == "phone" && who?.exact == true && pkg.sha256 == who?.firmware?.sha256)))
+            let ownCopyConfirmed = from == "phone" && who?.exact == true && pkg.sha256 == who?.firmware?.sha256
+            try storePackage(pkg, in: &s, confirmed: named && (from == "list" || ownCopyConfirmed))
             if let f = who?.firmware, f.needsOwnInstaller { s.ownInstaller = f.install }
             // its maker's release of the version it named: the right file, unless a fork kept the name, version and number
             if from == DeviceController.namedRelease, let f = who?.firmware {

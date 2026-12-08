@@ -18,7 +18,7 @@ struct FirmwareDetailView: View {
         let onDevice = device.isRunning(firmware)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HubImage(url: shared ? firmware.imageURL : nil, tint: c, wide: Look.wide.contains(firmware.id))
+                HubImage(url: shared ? firmware.imageURL : nil, tint: c, wide: Look.isWide(firmware.id))
                     .frame(height: 200).frame(maxWidth: .infinity).clipped()
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                     .overlay(alignment: .bottomLeading) {

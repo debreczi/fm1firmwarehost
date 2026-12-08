@@ -133,7 +133,7 @@ struct Firmware: Codable, Identifiable, Hashable {
     var usesStockLoader: Bool { loader == "mvave" }
     /// Its picture: `img` resolved against the list's folder, on the list's own host. None without one.
     var imageURL: URL? {
-        guard let img, !img.isEmpty, !img.hasPrefix("/"), !img.contains(":"), !img.contains("\\"), !img.contains("?"), !img.contains("#") else { return nil }
+        guard isShared, let img, !img.isEmpty, !img.hasPrefix("/"), !img.contains(":"), !img.contains("\\"), !img.contains("?"), !img.contains("#") else { return nil }
         let lower = img.lowercased()
         guard !lower.contains("%2f"), !lower.contains("%5c"), !lower.contains("%2e") else { return nil }
         guard !img.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0 == ".." || $0 == "." || $0.isEmpty }) else { return nil }

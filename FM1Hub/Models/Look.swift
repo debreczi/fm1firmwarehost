@@ -16,8 +16,13 @@ enum Look {
     /// Cards whose picture is a landscape, not a square screen.
     static let wide: Set<String> = ["felucca", "salt", "melodee", "ghoulbox", "waveloop", "duell", "felucca8", "obervave", "fm1sid", "fm1gm", "niagara", "kawa", "coralflower"]
 
+    /// The short name of an id: the old ids ("felucca") and the new ones ("owner--felucca") then look alike.
+    private static func short(_ id: String) -> String { id.components(separatedBy: "--").last ?? id }
+
+    static func isWide(_ id: String) -> Bool { wide.contains(id) || wide.contains(short(id)) }
+
     static func colour(for id: String) -> Color {
-        if let hex = colours[id] { return Color(hex: hex) }
+        if let hex = colours[id] ?? colours[short(id)] { return Color(hex: hex) }
         var h: UInt32 = 2166136261
         for b in id.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
         return Color(hue: Double(h % 360) / 360, saturation: 0.55, brightness: 0.9)

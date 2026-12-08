@@ -131,7 +131,7 @@ struct SnapshotDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let id = snapshot.firmwareId {
-                    HubImage(url: catalog.firmware(id: id, sha256: snapshot.packageSHA256, product: snapshot.product)?.imageURL, tint: c, wide: Look.wide.contains(id)).frame(height: 160).frame(maxWidth: .infinity).clipped()
+                    HubImage(url: catalog.firmware(id: id, sha256: snapshot.packageSHA256, product: snapshot.product)?.imageURL, tint: c, wide: Look.isWide(id)).frame(height: 160).frame(maxWidth: .infinity).clipped()
                         .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                 }
                 VStack(alignment: .leading, spacing: 6) {

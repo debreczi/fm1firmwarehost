@@ -45,8 +45,8 @@ struct FirmwareCard: View {
             NavigationLink(value: firmware) {
                 VStack(alignment: .leading, spacing: 10) {
                     ZStack(alignment: .topTrailing) {
-                        HubImage(url: shared ? firmware.imageURL : nil, tint: c, wide: Look.wide.contains(firmware.id))
-                            .frame(height: Look.wide.contains(firmware.id) ? 150 : 120).frame(maxWidth: .infinity).clipped()
+                        HubImage(url: shared ? firmware.imageURL : nil, tint: c, wide: Look.isWide(firmware.id))
+                            .frame(height: Look.isWide(firmware.id) ? 150 : 120).frame(maxWidth: .infinity).clipped()
                         HStack(spacing: 6) {
                             if onDevice { Chip(text: "on your FM-1", icon: "checkmark", tint: Theme.ok, filled: true) }
                             if firmware.beta && !firmware.isDevOnly { Chip(text: "beta", tint: Theme.warn, filled: true) }

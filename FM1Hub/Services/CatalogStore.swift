@@ -231,7 +231,7 @@ final class CatalogStore {
     /// The page that puts a backup's firmware back, when its package alone can't. What the list says now counts; what the
     /// backup remembers is for when the list lacks the firmware or is gone.
     func ownInstaller(of s: Snapshot) -> String? {
-        guard s.firmwareId != nil, let f = firmware(id: s.firmwareId, sha256: s.packageSHA256, product: s.product) else { return s.ownInstaller }
+        guard s.firmwareId != nil, let f = firmware(id: s.firmwareId, sha256: s.packageSHA256, product: nil) else { return s.ownInstaller }
         return f.needsOwnInstaller ? f.install : nil
     }
 
