@@ -205,7 +205,12 @@ final class FirmwareListTests: XCTestCase {
 
     func testTheStoreKeepsItsLastGoodList() throws {
         UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
-        defer { UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey) }
+        defer {
+            UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
+            UserDefaults.standard.removeObject(forKey: CatalogStore.revokedKey)
+            PackageStore.shared.noteUnshared(repos: [], hashes: [])
+            PackageStore.shared.noteWithdrawn([])
+        }
         let store = CatalogStore()
         UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)   // after init, which may load a cached list
         XCTAssertTrue(store.accept(try signed(json(seq: 10)), keys: [pub]))
@@ -430,11 +435,19 @@ final class FirmwareListTests: XCTestCase {
         XCTAssertEqual(try firmware(#","share":"no","repo":"a/b""#, pkg: "https://github.com/a/b/releases/download/v1/x.fwsc").makerDownloads, [])
     }
 
-    func testRevokedItemsAreDecodedOneByOne() throws {
+    func testAMalformedRevokedItemRefusesTheList() throws {
         let h = FirmwareListTests.hex
-        let extra = #","revoked":[{"reason":"chip"},{"sha256":"\#(h)","reason":"chip"},7,null,{"sha256":null},{"sha256":"AB"},{"sha256":"\#(h.uppercased())"}]"#
+        for bad in [#"{"reason":"chip"}"#, "7", "null", #"{"sha256":null}"#, #"{"sha256":"AB"}"#, #"{"sha256":"sha256:\#(h)"}"#, #"{"sha256":" \#(h)"}"#] {
+            let extra = #","revoked":[{"sha256":"\#(h)"},\#(bad)]"#
+            XCTAssertEqual(failure(try signed(json(extra: extra)), keys: [pub]), .unreadable, bad)
+        }
+    }
+
+    func testRevokedItemsAreDecoded() throws {
+        let h = FirmwareListTests.hex
+        let extra = #","revoked":[{"sha256":"\#(h)","reason":"chip"},{"sha256":"\#(h.uppercased())"}]"#
         let list = try ListFile.read(try signed(json(extra: extra)), keys: [pub])
-        XCTAssertEqual(list.revoked, [Revoked(sha256: h, reason: "chip"), Revoked(sha256: h, reason: nil)], "valid items stay, an upper-case hash is stored in lower case, a malformed one is skipped")
+        XCTAssertEqual(list.revoked, [Revoked(sha256: h, reason: "chip"), Revoked(sha256: h, reason: nil)], "an upper-case hash is stored in lower case")
         XCTAssertEqual(failure(try signed(json(extra: #","revoked":"oops""#)), keys: [pub]), .unreadable, "present but not a list")
         XCTAssertEqual(failure(try signed(json(extra: #","revoked":{"sha256":"AB"}"#)), keys: [pub]), .unreadable)
         XCTAssertEqual(failure(try signed(json(extra: #","revoked":null"#)), keys: [pub]), .unreadable, "present, and not a list")

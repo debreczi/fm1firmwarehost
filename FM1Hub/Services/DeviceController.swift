@@ -976,10 +976,10 @@ final class DeviceController {
         guard let found = await lookUpPackage(for: identity, who: who, ambiguous: ambiguous) else {
             // only for the user's own firmware: a package of a sibling that shares the identity says nothing about it
             if let f = who?.firmware, f.product == identity {
-                if f.withdrawnReason != nil || releaseSkip == .skippedWithdrawn {   // its entry, or a release's package of it, is withdrawn
+                if (f.withdrawnReason != nil && who?.exact == true) || releaseSkip == .skippedWithdrawn {   // its entry, or a release's package of it, is withdrawn
                     append("This firmware was withdrawn from the list.")
                     withdrawnFinding = withdrawnText
-                } else if releaseSkip == .skippedUnshared {
+                } else if releaseSkip == .skippedUnshared || (!f.share && who?.exact == true) {
                     append("package not saved: not offered for sharing")
                     withdrawnFinding = "This firmware isn't offered for download, so its package is not saved."
                 }

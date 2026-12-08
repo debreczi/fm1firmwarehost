@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Which flash chips a firmware works on, as a chip on its card. M-VAVE's own runs on both. A firmware that does not
-/// check the chip gets none.
+/// Which flash chips a firmware works on, as a chip on its card. M-VAVE's own runs on both; a package tested on both
+/// chips says so; one with no chip check found in it is flagged.
 struct ChipSupportChip: View {
     let support: ChipSupport
     var filled = false
@@ -10,18 +10,19 @@ struct ChipSupportChip: View {
         switch support {
         case .new, .official: Chip(text: "newer FM-1s too", icon: "checkmark", tint: Theme.ok, filled: filled)
         case .old: Chip(text: "first FM-1s only", icon: "exclamationmark.triangle", tint: Theme.warn, filled: filled)
-        case .any, .unknown: EmptyView()
+        case .any: Chip(text: "Both chips", icon: "checkmark", tint: Theme.ok, filled: filled)
+        case .unknown: Chip(text: "No chip check", icon: "exclamationmark.triangle", tint: Theme.warn, filled: filled)
         }
     }
 
-    /// The Flash chip line of a firmware's facts, in words; none for a firmware that does not check the chip.
+    /// The Flash chip line of a firmware's facts, in words.
     static func fact(_ support: ChipSupport) -> String? {
         switch support {
         case .new: return "Every FM-1, the newer chip too"
         case .old: return "The first FM-1s only"
-        case .unknown: return "Not stated"
+        case .unknown: return "No chip check in this firmware"
         case .official: return "Every FM-1 (M-VAVE's own)"
-        case .any: return nil
+        case .any: return "Tested on both chips"
         }
     }
 }

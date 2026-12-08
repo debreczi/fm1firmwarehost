@@ -32,9 +32,14 @@ final class FlashChipTests: XCTestCase {
         XCTAssertEqual(v(newer, .old), .refused(FlashChip.newer), "never installed")
     }
 
+    func testTheCardSaysWhatTheListSays() {
+        XCTAssertEqual(ChipSupportChip.fact(.unknown), "No chip check in this firmware")
+        XCTAssertEqual(ChipSupportChip.fact(.any), "Tested on both chips")
+    }
+
     func testAThirdChip() {
         let third = DeviceFlash.reported(other)
-        XCTAssertEqual(v(third, .any), .install, "it does not check the chip")
+        XCTAssertEqual(v(third, .any), .warn(.unknownChip(other)), "tested on the two chips it knows")
         XCTAssertEqual(v(third, .new), .warn(.unknownChip(other)), "it knows only the two chips")
         XCTAssertEqual(v(third, .official), .warn(.unknownChip(other)))
         XCTAssertEqual(v(third, .unknown), .warn(.unknownChip(other)))

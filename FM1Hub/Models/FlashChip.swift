@@ -30,13 +30,13 @@ enum FlashChip {
 enum ChipSupport: String, Codable, Hashable {
     /// "Every FM-1, the newer chip too."
     case new
-    /// Does not check the chip.
+    /// Tested on both chips (the list says so only for packages that were).
     case any
     /// "The first FM-1s only."
     case old
     /// M-VAVE's own firmware: newer FM-1s ship with it.
     case official
-    /// Not in the list (an older version, a file), or the list says nothing.
+    /// No chip check was found in the package, or it is not in the list (an older version, a file): the app asks first on newer FM-1s.
     case unknown
 
     /// The list's value; anything the app doesn't know is unknown.
@@ -109,9 +109,8 @@ enum ChipGuard {
         case .reported(let id):
             // a third chip: a first-FM-1 firmware accepts only the first chip, a newer-chip one only the two known
             switch package {
-            case .any: return .install
             case .old: return .refused(id)
-            case .new, .official, .unknown: return .warn(.unknownChip(id))
+            case .new, .any, .official, .unknown: return .warn(.unknownChip(id))
             }
         case .notReported:
             switch package {

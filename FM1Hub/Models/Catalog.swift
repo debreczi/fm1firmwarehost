@@ -358,12 +358,6 @@ struct Catalog: Decodable {
         init(from decoder: Decoder) throws { value = try? Firmware(from: decoder) }
     }
 
-    /// One revoked item that may fail to decode without failing the others.
-    private struct LossyRevoked: Decodable {
-        let value: Revoked?
-        init(from decoder: Decoder) throws { value = try? Revoked(from: decoder) }
-    }
-
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         format = try? c.decodeIfPresent(Int.self, forKey: .format)
@@ -374,12 +368,12 @@ struct Catalog: Decodable {
         updated = try? c.decodeIfPresent(String.self, forKey: .updated)
         firmwares = try c.decode([Lossy].self, forKey: .firmwares).compactMap(\.value)
         stock = try? c.decodeIfPresent(StockFirmware.self, forKey: .stock)
-        // valid items are kept; a `revoked` that is present but not a list (null included) refuses the whole list
+        // fail closed: a `revoked` that is present but not a list (null included), or has one malformed item, refuses the whole list
         if c.contains(.revoked) {
-            guard let items = try? c.decode([LossyRevoked].self, forKey: .revoked) else {
-                throw DecodingError.dataCorruptedError(forKey: .revoked, in: c, debugDescription: "revoked is not a list")
+            guard let items = try? c.decode([Revoked].self, forKey: .revoked) else {
+                throw DecodingError.dataCorruptedError(forKey: .revoked, in: c, debugDescription: "revoked is not a list of well-formed items")
             }
-            revoked = items.compactMap(\.value)
+            revoked = items
         } else {
             revoked = nil
         }
