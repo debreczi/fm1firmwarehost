@@ -308,7 +308,7 @@ final class PackageStore {
     /// tried, for the progress sheet.
     func releasePackage(product: String, candidates: [Firmware], version: String? = nil, onStatus: @escaping (String) -> Void) async -> FWSCPackage? {
         for f in candidates {
-            guard let repo = f.repo, !repo.isEmpty else { continue }
+            guard f.share, let repo = f.repo, !repo.isEmpty else { continue }   // never fetch what is not shared
             onStatus("Checking \(f.name)'s releases on GitHub…")
             var req = URLRequest(url: ListAPI.releases(repo: repo, count: version == nil ? 4 : 30))
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")

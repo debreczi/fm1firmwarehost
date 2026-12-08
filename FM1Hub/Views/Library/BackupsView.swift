@@ -279,6 +279,12 @@ struct FirmwareChoiceView: View {
                     }
                     .buttonStyle(.plain).disabled(device.isBusy)
                 }
+                // firmwares left out above: not shared by their makers, or withdrawn by the list
+                let hidden = firmwares.filter { !$0.needsOwnInstaller && ($0.withdrawnReason != nil || !$0.share) }
+                if !hidden.isEmpty {
+                    Text("\(hidden.map(\.name).joined(separator: ", ")) can't be chosen: its maker does not share it, or the list withdrew it. Pick its file instead.")
+                        .font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                }
                 // no package of theirs can be chosen, as it is not all of them: their maker's page puts them back
                 ForEach(firmwares.filter(\.needsOwnInstaller)) { f in
                     if let u = f.install.flatMap(URL.init) {

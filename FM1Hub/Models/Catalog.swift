@@ -346,6 +346,13 @@ struct Catalog: Decodable {
     }
 
     /// The entries the app can use: an id, an identity, and a package link or a SHA-256. The first of equal ids stays.
+    /// `listed`, and a SHA-256 of 64 lowercase hex digits: the package is checked against it.
+    var usable: [Firmware] { listed.filter { Catalog.isSHA256($0.sha256) } }
+
+    static func isSHA256(_ s: String) -> Bool {
+        s.utf8.count == 64 && s.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }
+    }
+
     var listed: [Firmware] {
         var seen = Set<String>()
         return firmwares.filter {
@@ -376,7 +383,8 @@ enum ListFile {
 
         var text: String {
             switch self {
-            case .malformed, .badSignature, .unreadable: return "The firmware list could not be verified. The app keeps the last good one."
+            case .malformed, .badSignature: return "The firmware list could not be verified. The app keeps the last good one."
+            case .unreadable: return "The firmware list could not be read. The app keeps the last good one."
             case .unsupportedFormat: return "The firmware list is in a form this version can't read. The app keeps the last good one."
             case .older: return "The firmware list offered is older than the one in use. The app keeps the one in use."
             case .empty: return "The firmware list offered is empty. The app keeps the last good one."
@@ -398,7 +406,8 @@ enum ListFile {
     }
 
     /// Verifies and decodes a list file. `highestSeq`: the highest `seq` accepted before; a lower one is refused.
-    static func read(_ file: Data, keys: [String] = publicKeys, highestSeq: Int = 0) throws -> Catalog {
+    /// `allowEmpty`: return a list with nothing usable too (its `revoked` still counts).
+    static func read(_ file: Data, keys: [String] = publicKeys, highestSeq: Int = 0, allowEmpty: Bool = false) throws -> Catalog {
         let json = try verified(file, keys: keys)
         struct Head: Decodable { let format: Int? }
         guard let head = try? JSONDecoder().decode(Head.self, from: json) else { throw Failure.unreadable }
@@ -406,7 +415,7 @@ enum ListFile {
         guard let list = try? JSONDecoder().decode(Catalog.self, from: json) else { throw Failure.unreadable }
         guard let seq = list.seq else { throw Failure.unreadable }
         guard seq >= highestSeq else { throw Failure.older }
-        guard !list.listed.isEmpty else { throw Failure.empty }
+        guard allowEmpty || !list.usable.isEmpty else { throw Failure.empty }
         return list
     }
 }

@@ -132,10 +132,16 @@ final class CatalogStore {
     func accept(_ file: Data, keys: [String] = ListFile.publicKeys, fresh: Bool = true) -> Bool {
         do {
             let list = try ListFile.read(file, keys: keys, highestSeq: UserDefaults.standard.integer(forKey: Self.seqKey))
-            use(list, fresh: fresh)
+            use(list, fresh: fresh, strict: true)
             acceptedSeq = list.seq
             return true
         } catch {
+            // a signed list with nothing usable still withdraws what it says to withdraw
+            if (error as? ListFile.Failure) == .empty,
+               let list = try? ListFile.read(file, keys: keys, highestSeq: UserDefaults.standard.integer(forKey: Self.seqKey), allowEmpty: true) {
+                revoked = list.revoked ?? []
+                PackageStore.shared.noteWithdrawn(revoked)
+            }
             if fresh { self.error = (error as? ListFile.Failure)?.text ?? ListFile.Failure.unreadable.text }
             return false
         }
@@ -147,14 +153,14 @@ final class CatalogStore {
     @discardableResult
     func apply(_ data: Data, fresh: Bool = true) -> Bool {
         guard let cat = try? JSONDecoder().decode(Catalog.self, from: data) else { return false }
-        use(cat, fresh: fresh)
+        use(cat, fresh: fresh, strict: false)
         return true
     }
     #endif
 
-    private func use(_ cat: Catalog, fresh: Bool) {
-        // an entry with a SHA-256 is enough to install from its maker's release
-        firmwares = cat.listed
+    /// `strict`: the signed list's rules, with a well-formed SHA-256 on every entry.
+    private func use(_ cat: Catalog, fresh: Bool, strict: Bool) {
+        firmwares = strict ? cat.usable : cat.listed
         stock = cat.stock
         revoked = cat.revoked ?? []
         PackageStore.shared.noteWithdrawn(revoked)
@@ -241,7 +247,7 @@ final class CatalogStore {
         guard let id = FM1Identity.parse(text: text), let us = text.lastIndex(of: "_") else { return [] }
         let digits = text[text.index(after: us)...]
         var out: [Firmware] = []
-        for f in firmwares where !f.repo.isNilOrEmpty {
+        for f in firmwares where f.share && !f.repo.isNilOrEmpty {   // a package that is not shared is never looked for
             let own = f.productDigits
             var hit = false
             if let ident = f.ident, ident != Firmware.anyIdentity, let re = try? NSRegularExpression(pattern: "^(?:" + ident + ")$"),

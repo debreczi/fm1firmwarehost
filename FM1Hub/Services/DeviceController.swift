@@ -239,7 +239,7 @@ final class DeviceController {
     }
 
     /// What the app shows as M-VAVE's latest before asking: m-vave.com's last answer, else the newest file it once
-    /// answered with that is on the phone. The listed V15 is not M-VAVE's latest.
+    /// answered with that is on the phone. M-VAVE's V15 is not their latest.
     private func keptOfficial() -> String? {
         officialCheckedProduct ?? packages.newestCachedOfficial().flatMap { $0.isStockV15 ? nil : $0.product }
     }
@@ -429,8 +429,8 @@ final class DeviceController {
     }
 
     /// Shows the reason on the progress sheet.
-    private func refuse(_ f: Firmware, _ why: String) {
-        let j = DeviceJob(kind: .install, title: f.name, subtitle: "\(f.version) · by \(f.author)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
+    private func refuse(_ f: Firmware, _ why: String, kind: DeviceJob.Kind = .install) {
+        let j = DeviceJob(kind: kind, title: f.name, subtitle: "\(f.version) · by \(f.author)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j, work: { () async throws -> DeviceJob in throw FM1Error.package(why) }, onFailure: { _ in })
     }
 
@@ -476,7 +476,7 @@ final class DeviceController {
                     pkg = try await packages.officialLatest { p in Task { @MainActor in self.phase = .downloading(p) } }
                 } catch {
                     if Task.isCancelled { throw FM1Error.cancelled }   // Cancel, not "m-vave.com can't be reached"
-                    // the listed V15 is not M-VAVE's latest: "Back to V15" is the way to that one
+                    // M-VAVE's V15 is not their latest: "Back to V15" is the way to that one
                     guard let cached = try? await packages.officialLatest(cachedOnly: true), !cached.isStockV15 else {
                         throw FM1Error.package("m-vave.com's file couldn't be fetched or wasn't accepted (\(error.localizedDescription)), and no copy of it is on this phone. Try again online, or use Back to V15 for the recovery image.")
                     }
@@ -614,7 +614,6 @@ final class DeviceController {
     /// backup), or the official V15. A file that does not hash to the record is not the pending package and
     /// is never written.
     private func pendingPackage(_ pending: PendingUpdate, firmware f: Firmware?) async throws -> FWSCPackage {
-        if let f = f, !f.share { throw FM1Error.package("\(f.name)'s maker does not allow sharing it. Its release page has it.") }
         if let why = packages.withdrawnReason(pending.sha256) { throw FM1Error.package(why + " Nothing was written.") }
         if let p = packages.localPackage(product: pending.product, sha256: pending.sha256) { return p }
         if let f = f, f.sha256 == pending.sha256, let p = try? await packages.package(for: f), p.sha256 == pending.sha256 { return p }
@@ -984,7 +983,7 @@ final class DeviceController {
         // It named itself with a version the list does not have: its maker's release of that very version, on this identity.
         if let f = who?.firmware, who?.exact != true, let v = f.versionSaid(in: reportedName) {
             phase = .searching("Checking \(f.name)'s releases on GitHub…")
-            if let p = await packages.releasePackage(product: identity, candidates: [f], version: v, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } }) {
+            if f.share, let p = await packages.releasePackage(product: identity, candidates: [f], version: v, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } }) {
                 return (p, DeviceController.namedRelease)
             }
             // alone on this number: the listed version rather than none, and the backup says it may not be that version
@@ -1003,7 +1002,7 @@ final class DeviceController {
                 if p.product == identity { return (p, "m-vave.com") }
             }
         }
-        let candidates = who?.firmware.map { [$0] } ?? catalog.familyCandidates(for: identity)
+        let candidates = (who?.firmware.map { [$0] } ?? catalog.familyCandidates(for: identity)).filter(\.share)
         if !candidates.isEmpty {
             phase = .searching("Checking the makers' releases on GitHub…")
             if let p = await packages.releasePackage(product: identity, candidates: candidates, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } }) {
@@ -1054,7 +1053,7 @@ final class DeviceController {
     /// A backup whose identity can't name its firmware, completed with the one the user says it is, from its maker's release.
     func attachFirmware(_ f: Firmware, to snapshot: Snapshot) {
         guard !isBusy else { return }
-        if let why = blockReason(f) { refuse(f, why); return }
+        if let why = blockReason(f) { refuse(f, why, kind: .snapshot); return }
         guard !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f), catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in

@@ -57,7 +57,7 @@ final class PackageStoreTests: XCTestCase {
         XCTAssertTrue(custom.isOfficial, "the number alone says official")
         XCTAssertFalse(store.isFetchedOfficial(custom.sha256))
         XCTAssertNotEqual(store.newestCachedOfficial()?.sha256, custom.sha256)
-        XCTAssertTrue(store.isFetchedOfficial(FWSCPackage.stockV15SHA256), "the list's V15 is pinned by its hash")
+        XCTAssertTrue(store.isFetchedOfficial(FWSCPackage.stockV15SHA256), "M-VAVE's V15 is pinned by its hash")
     }
 
     func testLocalPackageMatchesTheExactBuildWhenAHashIsGiven() throws {

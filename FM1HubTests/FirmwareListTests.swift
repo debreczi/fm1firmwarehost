@@ -127,7 +127,10 @@ final class FirmwareListTests: XCTestCase {
         return Data((signature.base64EncodedString() + "\n").utf8) + body
     }
 
-    private let entry = #"{"id":"a--b","name":"B","pkg":"https://github.com/a/b/releases/download/v1/b.fwsc","product":"FM-1_900","size":610000,"sha256":"ab"}"#
+    private static let hex = String(repeating: "ab", count: 32)
+    private static let hex2 = String(repeating: "cd", count: 32)
+
+    private let entry = #"{"id":"a--b","name":"B","pkg":"https://github.com/a/b/releases/download/v1/b.fwsc","product":"FM-1_900","size":610000,"sha256":"\#(FirmwareListTests.hex)"}"#
 
     private func failure(_ file: Data, keys: [String], highestSeq: Int = 0) -> ListFile.Failure? {
         do { _ = try ListFile.read(file, keys: keys, highestSeq: highestSeq); return nil }
@@ -222,13 +225,48 @@ final class FirmwareListTests: XCTestCase {
 
         XCTAssertFalse(store.accept(try signed(json(seq: 11, firmwares: "")), keys: [pub]), "signed, but empty")
         XCTAssertEqual(store.firmwares.count, 1)
-        XCTAssertTrue(store.accept(try signed(json(seq: 11, firmwares: #"{"id":"c--d","name":"D","pkg":"p","product":"FM-1_901","sha256":"cd"}"#)), keys: [pub]))
+        XCTAssertTrue(store.accept(try signed(json(seq: 11, firmwares: #"{"id":"c--d","name":"D","pkg":"p","product":"FM-1_901","sha256":"\#(FirmwareListTests.hex2)"}"#)), keys: [pub]))
         XCTAssertEqual(store.firmwares.map(\.id), ["c--d"], "a firmware that is not in the list is not shown")
     }
 
     func testAnEmptyListIsRefused() throws {
         XCTAssertEqual(failure(try signed(json(firmwares: "")), keys: [pub]), .empty)
         XCTAssertEqual(failure(try signed(json(firmwares: #"{"id":"x","name":"X","product":"","pkg":"p"}"#)), keys: [pub]), .empty, "no usable entry")
+    }
+
+    func testAnEntryWithoutAWellFormedHashIsSkipped() throws {
+        let h = FirmwareListTests.hex
+        func e(_ id: String, _ sha: String) -> String { #"{"id":"\#(id)","name":"N","pkg":"p","product":"FM-1_900","sha256":"\#(sha)"}"# }
+        let list = try ListFile.read(try signed(json(firmwares: [e("a", ""), e("b", "ab"), e("c", h.uppercased()), e("d", h + "0"), e("ok", h)].joined(separator: ","))), keys: [pub])
+        XCTAssertEqual(list.usable.map(\.id), ["ok"])
+        XCTAssertEqual(failure(try signed(json(firmwares: e("a", "ab"))), keys: [pub]), .empty)
+    }
+
+    func testTheTextsSayWhatWentWrong() {
+        XCTAssertTrue(ListFile.Failure.badSignature.text.contains("verified"))
+        XCTAssertTrue(ListFile.Failure.unreadable.text.contains("read"))
+        XCTAssertFalse(ListFile.Failure.unreadable.text.contains("verified"))
+    }
+
+    func testAnEmptyListStillWithdrawsWhatItSays() throws {
+        UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
+        defer { UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey); PackageStore.shared.noteWithdrawn([]) }
+        let store = CatalogStore()
+        UserDefaults.standard.removeObject(forKey: CatalogStore.seqKey)
+        XCTAssertTrue(store.accept(try signed(json(seq: 3)), keys: [pub]))
+        let file = try signed(json(seq: 4, firmwares: "", extra: #","revoked":[{"sha256":"\#(FirmwareListTests.hex)","reason":"chip"}]"#), with: key)
+        XCTAssertFalse(store.accept(file, keys: [pub]))
+        XCTAssertEqual(store.firmwares.count, 1, "the last good list stays")
+        XCTAssertNotNil(PackageStore.shared.withdrawnReason(FirmwareListTests.hex))
+    }
+
+    func testAPackageThatIsNotSharedIsNotLookedFor() throws {
+        let store = CatalogStore()
+        func e(_ id: String, _ share: String) -> String {
+            #"{"id":"\#(id)","name":"\#(id)","pkg":"p","product":"FM-1_900","sha256":"\#(FirmwareListTests.hex)","repo":"o/\#(id)"\#(share)}"#
+        }
+        XCTAssertTrue(store.apply(Data(json(firmwares: e("one", "") + "," + e("two", #","share":false"#)).utf8)))
+        XCTAssertEqual(store.familyCandidates(for: "FM-1_900").map(\.id), ["one"])
     }
 
     func testAMalformedEntryIsSkipped() throws {
@@ -280,8 +318,8 @@ final class FirmwareListTests: XCTestCase {
     }
 
     func testEqualIdsKeepTheFirst() throws {
-        let one = #"{"id":"a--b","name":"First","pkg":"p","product":"FM-1_900","sha256":"1"}"#
-        let two = #"{"id":"a--b","name":"Second","pkg":"p","product":"FM-1_900","sha256":"2"}"#
+        let one = #"{"id":"a--b","name":"First","pkg":"p","product":"FM-1_900","sha256":"\#(FirmwareListTests.hex)"}"#
+        let two = #"{"id":"a--b","name":"Second","pkg":"p","product":"FM-1_900","sha256":"\#(FirmwareListTests.hex2)"}"#
         let list = try ListFile.read(try signed(json(firmwares: one + "," + two)), keys: [pub])
         XCTAssertEqual(list.listed.map(\.name), ["First"])
     }
@@ -325,7 +363,7 @@ final class FirmwareListTests: XCTestCase {
     // MARK: Entries
 
     func testAnEntryWithOnlyTheFilledKeysDecodes() throws {
-        let only = #"{"id":"owner--repo","name":"Repo","author":"owner","version":"v1.2","what":"","kind":["other"],"beta":false,"pkg":"https://github.com/owner/repo/releases/download/v1.2/r.fwsc","asset":"https://github.com/owner/repo/releases/download/v1.2/r.fwsc","product":"FM-1_901","size":610000,"sha256":"abc","chip":"any","repo":"owner/repo","release":"https://github.com/owner/repo/releases/tag/v1.2","tag":"v1.2","date":"2026-12-01T10:00:00Z","added":"2026-12-02T10:00:00Z","lic":"MIT","stars":3}"#
+        let only = #"{"id":"owner--repo","name":"Repo","author":"owner","version":"v1.2","what":"","kind":["other"],"beta":false,"pkg":"https://github.com/owner/repo/releases/download/v1.2/r.fwsc","asset":"https://github.com/owner/repo/releases/download/v1.2/r.fwsc","product":"FM-1_901","size":610000,"sha256":"\#(FirmwareListTests.hex)","chip":"any","repo":"owner/repo","release":"https://github.com/owner/repo/releases/tag/v1.2","tag":"v1.2","date":"2026-12-01T10:00:00Z","added":"2026-12-02T10:00:00Z","lic":"MIT","stars":3}"#
         let list = try ListFile.read(try signed(json(firmwares: only)), keys: [pub])
         let f = try XCTUnwrap(list.firmwares.first)
         XCTAssertEqual(f.id, "owner--repo")

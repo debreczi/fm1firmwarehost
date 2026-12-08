@@ -87,7 +87,7 @@ final class SharedIdentityTests: XCTestCase {
         XCTAssertEqual(withSkiff().whoIs("FM-1_714", named: "Skiff 1.4")?.firmware?.id, "matryoshka", "the list knows only one owner of this number")
     }
 
-    func testTheHubsNameAndVersionOnAnotherNumberNameNothing() {
+    func testTheListsNameAndVersionOnAnotherNumberNameNothing() {
         // Felucca 1.8.0 reports FM-1_918: a firmware on another number saying so is not it
         XCTAssertEqual(catalog().whoIs("FM-1_913", named: "Felucca 1.8.0")?.firmware?.id, "golana")
         XCTAssertEqual(catalog().whoIs("FM-1_916", named: "Felucca 1.8.0")?.exact, false, "at most another version of it")
@@ -200,7 +200,7 @@ final class SharedIdentityTests: XCTestCase {
         XCTAssertEqual(c.whoIs("FM-1_900", named: "SHARER 1.2")?.exact, true)
     }
 
-    func testWhatTheHubAddsAfterADashIsNotInTheFirmwaresWords() {
+    func testWhatTheListAddsAfterADashIsNotInTheFirmwaresWords() {
         let c = catalog(extra: [Self.entry("mycelium", "MYCELIUM", "1.0-test", "FM-1_900")])
         let w = c.whoIs("FM-1_900", named: "MYCELIUM 1.0")
         XCTAssertEqual(w?.firmware?.id, "mycelium")
@@ -289,7 +289,7 @@ final class SharedIdentityTests: XCTestCase {
         }
     }
 
-    func testWhatTheHubSaysNowDecidesAboutAnInstaller() {
+    func testWhatTheListSaysNowDecidesAboutAnInstaller() {
         var s = aBackup(identity: "FM-1_46001200", name: "FIZZ")
         s.firmwareId = "fizz"
         s.ownInstaller = "https://example.com/old"
@@ -366,7 +366,7 @@ final class SharedIdentityTests: XCTestCase {
 
     /// The catalogue decides a package's chips only when it says something: a listed package it has gone silent on
     /// keeps what the list said of it before, so "the first FM-1s only" is never lost that way.
-    func testASilentCatalogueKeepsTheHubsEarlierWord() {
+    func testASilentListKeepsTheListsEarlierWord() {
         let sha = "silent-\(UUID().uuidString)"
         let said = CatalogStore()
         XCTAssertTrue(said.apply(Data(#"{"firmwares":[{"id":"x","name":"X","pkg":"fw/x.fwsc","product":"FM-1_950","sha256":"\#(sha)","chip":"old"}]}"#.utf8)))
@@ -380,7 +380,7 @@ final class SharedIdentityTests: XCTestCase {
 
     /// A list read from the phone's cache can be older than the list's last word: it never writes the app's record
     /// of that word, and its "safe" never overrules a later "the first FM-1s only".
-    func testAnOlderCachedCatalogueCanNotUndoTheHubsLaterOld() {
+    func testAnOlderCachedListCanNotUndoTheListsLaterOld() {
         let sha = "stale-\(UUID().uuidString)"
         let now = CatalogStore()
         XCTAssertTrue(now.apply(Data(#"{"firmwares":[{"id":"x","name":"X","pkg":"fw/x.fwsc","product":"FM-1_950","sha256":"\#(sha)","chip":"old"}]}"#.utf8)))
