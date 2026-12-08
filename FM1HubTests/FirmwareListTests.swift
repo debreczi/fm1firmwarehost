@@ -400,6 +400,17 @@ final class FirmwareListTests: XCTestCase {
         }
     }
 
+    func testIsSharedChecksTheEntryAndTheHash() throws {
+        defer { PackageStore.shared.noteUnshared(repos: [], hashes: []) }
+        let shared = try firmware("")
+        let unshared = try firmware(#","share":false"#)
+        XCTAssertTrue(shared.isShared)
+        XCTAssertFalse(unshared.isShared)
+        PackageStore.shared.noteUnshared(repos: [], hashes: [shared.sha256])
+        XCTAssertFalse(shared.isShared, "another entry lists the same package as not shared")
+        XCTAssertTrue(shared.makerDownloads.isEmpty)
+    }
+
     func testEveryRepositoryAnEntryPointsAtIsUnshared() throws {
         defer { PackageStore.shared.noteUnshared(repos: [], hashes: []) }
         let store = CatalogStore(loadingCache: false)

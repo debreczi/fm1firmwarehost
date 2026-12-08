@@ -148,7 +148,7 @@ struct Firmware: Codable, Identifiable, Hashable {
     /// its id; then the release's .fwsc of the listed size. The listed SHA-256 is checked whatever the source. None
     /// when it is not offered for sharing.
     var makerDownloads: [MakerDownload] {
-        guard share else { return [] }
+        guard isShared else { return [] }
         var out: [MakerDownload] = []
         if let u = URL(string: pkg), u.scheme == "https", u.host?.lowercased() == "github.com",
            u.pathComponents.count >= 7, u.pathComponents[3] == "releases", u.pathComponents[4] == "download" {
@@ -173,6 +173,9 @@ struct Firmware: Codable, Identifiable, Hashable {
         guard let r = repo, Firmware.isRepoName(r) else { return nil }
         return URL(string: "https://github.com/\(r)")
     }
+
+    /// Offered for sharing: the entry says so, and no other entry lists the same package as not shared.
+    var isShared: Bool { share && !PackageStore.shared.isUnsharedHash(sha256) }
 
     /// The sentence for an entry that is not offered for sharing. The detail view shows the maker's link beside it.
     var notSharedText: String { "\(name) is not offered for sharing here." }

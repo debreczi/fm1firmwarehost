@@ -424,7 +424,7 @@ final class DeviceController {
 
     /// Why this firmware's package may not be installed or saved by the app: its maker does not share it, or the list withdrew it.
     private func blockReason(_ f: Firmware) -> String? {
-        if !f.share || packages.isUnsharedHash(f.sha256) { return f.notSharedText }
+        if !f.isShared { return f.notSharedText }
         return f.withdrawnReason
     }
 
@@ -979,7 +979,7 @@ final class DeviceController {
                 if (f.withdrawnReason != nil && who?.exact == true) || releaseSkip == .skippedWithdrawn {   // its entry, or a release's package of it, is withdrawn
                     append("This firmware was withdrawn from the list.")
                     withdrawnFinding = withdrawnText
-                } else if releaseSkip == .skippedUnshared || (!f.share && who?.exact == true) {
+                } else if releaseSkip == .skippedUnshared || (!f.isShared && who?.exact == true) {
                     append("package not saved: not offered for sharing")
                     withdrawnFinding = "This firmware isn't offered for download, so its package is not saved."
                 }
@@ -1008,14 +1008,14 @@ final class DeviceController {
         if let f = who?.firmware, who?.exact == true, f.product == identity {
             phase = .searching("Getting \(f.name) \(f.version) from its maker's release…")
             // not shared: only the user's own copy on the phone may go into the backup
-            if !f.share { return packages.cachedPackage(for: f).map { ($0, "phone") } }
+            if !f.isShared { return packages.cachedPackage(for: f).map { ($0, "phone") } }
             if let p = try? await packages.package(for: f) { return (p, "list") }
         }
         // It named itself with a version the list does not have: its maker's release of that very version, on this identity.
         if let f = who?.firmware, who?.exact != true, let v = f.versionSaid(in: reportedName) {
             phase = .searching("Checking \(f.name)'s releases on GitHub…")
-            if !f.share { releaseSkip = .skippedUnshared }
-            if f.share {
+            if !f.isShared { releaseSkip = .skippedUnshared }
+            if f.isShared {
                 let r = await packages.releasePackage(product: identity, candidates: [f], version: v, onStatus: { t in Task { @MainActor in self.phase = .searching(t) } })
                 if case .found(let p) = r { return (p, DeviceController.namedRelease) }
                 releaseSkip = r
@@ -1089,7 +1089,7 @@ final class DeviceController {
         guard !isBusy else { return }
         // a package already on the phone may go into the user's own backup even when its maker does not share it
         if let why = f.withdrawnReason { refuse(f, why, kind: .snapshot); return }
-        if !f.share, packages.cachedPackage(for: f) == nil, let why = blockReason(f) { refuse(f, why, kind: .snapshot); return }
+        if !f.isShared, packages.cachedPackage(for: f) == nil, let why = blockReason(f) { refuse(f, why, kind: .snapshot); return }
         guard !f.needsOwnInstaller, f.hasMakerDownload || packages.isCached(f), catalog.firmwares(reporting: snapshot.identity).contains(f) else { return }
         var j = DeviceJob(kind: .snapshot, title: snapshot.name, subtitle: "\(f.name) \(f.version)", colour: Look.colour(for: f.id), imageURL: f.imageURL)
         start(job: j) { [self] in

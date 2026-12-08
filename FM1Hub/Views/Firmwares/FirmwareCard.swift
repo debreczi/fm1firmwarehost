@@ -85,7 +85,7 @@ struct FirmwareCard: View {
                 } else if firmware.needsOwnInstaller, let u = firmware.install.flatMap(URL.init) {
                     Link(destination: u) { Label("Install with its own installer", systemImage: "arrow.up.right.square") }
                         .buttonStyle(SecondaryButtonStyle())
-                } else if !firmware.share || (!firmware.hasMakerDownload && !cached) {
+                } else if !firmware.isShared || (!firmware.hasMakerDownload && !cached) {
                     // the app downloads packages only from their makers' GitHub releases, and not those their makers keep from sharing
                     if let u = firmware.makerPage {
                         Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }

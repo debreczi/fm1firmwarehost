@@ -52,7 +52,7 @@ struct FirmwareDetailView: View {
                     } else if firmware.needsOwnInstaller, let u = firmware.install.flatMap(URL.init) {
                         Link(destination: u) { Label("Install with its own installer", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         Text("This firmware is installed by its maker's own page: the package alone is not all of it.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-                    } else if !firmware.share {
+                    } else if !firmware.isShared {
                         if let u = firmware.makerPage {
                             Link(destination: u) { Label("Get it from its maker", systemImage: "arrow.up.right.square") }.buttonStyle(SecondaryButtonStyle())
                         }
@@ -66,7 +66,7 @@ struct FirmwareDetailView: View {
                         Button { ask() } label: { Label(onDevice ? "Install again" : "Install on the FM-1", systemImage: "bolt.fill") }
                             .buttonStyle(PrimaryButtonStyle(tint: c)).disabled(device.isBusy)
                     }
-                    if firmware.share && firmware.withdrawnReason == nil && (firmware.hasMakerDownload || PackageStore.shared.isCached(firmware)) {
+                    if firmware.isShared && firmware.withdrawnReason == nil && (firmware.hasMakerDownload || PackageStore.shared.isCached(firmware)) {
                         Button { save() } label: {
                             Label(PackageStore.shared.isCached(firmware) ? "Package saved for offline use" : (saving ? "Saving…" : "Save package for offline use"), systemImage: PackageStore.shared.isCached(firmware) ? "checkmark.circle" : "arrow.down.circle")
                         }
